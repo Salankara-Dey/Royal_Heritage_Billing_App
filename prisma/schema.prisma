@@ -1,0 +1,606 @@
+// Royal Heritage HMS – Prisma Schema
+// Database: PostgreSQL
+// Generator: prisma-client-js
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  MANAGER
+  FRONT_DESK
+  HOUSEKEEPING
+  ACCOUNTANT
+}
+
+enum RoomStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  DIRTY
+  CLEANING
+  MAINTENANCE
+  OUT_OF_ORDER
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+  ADVANCE_ADJUSTMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+enum HousekeepingStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+enum DocumentType {
+  AADHAAR
+  PAN
+  PASSPORT
+  DRIVING_LICENSE
+  VOTER_ID
+  OTHER
+}
+
+enum GuestType {
+  DOMESTIC
+  FOREIGN
+}
+
+enum InvoiceType {
+  ACCOMMODATION
+  SERVICE
+  FOOD
+  MISCELLANEOUS
+}
+
+enum StockMovementType {
+  PURCHASE
+  USAGE
+  WASTAGE
+  ADJUSTMENT
+  RETURN
+}
+
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  LOGIN_FAILED
+  CREATE
+  UPDATE
+  DELETE
+  CHECKOUT
+  CHECKIN
+  INVOICE_ISSUED
+  INVOICE_CANCELLED
+  CREDIT_NOTE_ISSUED
+  DISCOUNT_APPLIED
+  TARIFF_CHANGED
+  TAX_CHANGED
+  EXPORT
+  PERMISSION_CHANGED
+  PASSWORD_CHANGED
+  MFA_ENABLED
+  MFA_DISABLED
+  BACKUP_CREATED
+}
+
+// ─────────────────────────────────────────────
+// USERS & AUTH
+// ─────────────────────────────────────────────
+
+model User {
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  passwordHash      String
+  role              Role      @default(FRONT_DESK)
+  isActive          Boolean   @default(true)
+  mfaEnabled        Boolean   @default(false)
+  mfaSecret         String?   // encrypted TOTP secret
+  mfaBackupCodes    String[]  // hashed backup codes
+  failedLoginCount  Int       @default(0)
+  lockedUntil       DateTime?
+  lastLoginAt       DateTime?
+  lastLoginIp       String?
+  mustChangePassword Boolean  @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  sessions          Session[]
+  auditLogs         AuditLog[]
+  createdInvoices   Invoice[]  @relation("CreatedByUser")
+  createdReservations Reservation[] @relation("CreatedByUser")
+  housekeepingTasks HousekeepingTask[]
+
+  @@index([email])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String   @unique
+  refreshToken String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  ipAddress    String?
+  userAgent    String?
+  isRevoked    Boolean  @default(false)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ─────────────────────────────────────────────
+// ROOMS
+// ─────────────────────────────────────────────
+
+model RoomType {
+  id              String   @id @default(cuid())
+  name            String   @unique  // Deluxe, Standard, Suite, etc.
+  description     String?
+  baseRate        Decimal  @db.Decimal(10, 2)
+  maxOccupancy    Int      @default(2)
+  amenities       String[] // WiFi, AC, TV, etc.
+  gstRatePercent  Decimal  @db.Decimal(5, 2) @default(5.00)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  rooms           Room[]
+  tariffHistory   TariffHistory[]
+}
+
+model Room {
+  id          String     @id @default(cuid())
+  number      String     @unique  // 101, 102 … 305
+  floor       Int        // 1, 2, or 3
+  roomTypeId  String
+  roomType    RoomType   @relation(fields: [roomTypeId], references: [id])
+  status      RoomStatus @default(AVAILABLE)
+  notes       String?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  statusLogs    RoomStatusLog[]
+  reservations  Reservation[]
+  maintenanceLogs MaintenanceLog[]
+
+  @@index([floor])
+  @@index([status])
+}
+
+model RoomStatusLog {
+  id         String     @id @default(cuid())
+  roomId     String
+  room       Room       @relation(fields: [roomId], references: [id])
+  fromStatus RoomStatus
+  toStatus   RoomStatus
+  changedBy  String?
+  reason     String?
+  changedAt  DateTime   @default(now())
+
+  @@index([roomId])
+}
+
+model TariffHistory {
+  id           String   @id @default(cuid())
+  roomTypeId   String
+  roomType     RoomType @relation(fields: [roomTypeId], references: [id])
+  oldRate      Decimal  @db.Decimal(10, 2)
+  newRate      Decimal  @db.Decimal(10, 2)
+  effectiveFrom DateTime
+  changedBy    String
+  changedAt    DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────
+// GUESTS
+// ─────────────────────────────────────────────
+
+model Guest {
+  id              String      @id @default(cuid())
+  name            String
+  mobile          String
+  email           String?
+  address         String?
+  city            String?
+  state           String?
+  pincode         String?
+  nationality     String      @default("Indian")
+  guestType       GuestType   @default(DOMESTIC)
+  gstin           String?     // business guests; format-validated
+  purposeOfVisit  String?
+  // ID document (sensitive – stored encrypted)
+  idType          DocumentType?
+  idNumberMasked  String?     // last 4 digits only (Aadhaar); full for others
+  idDocumentKey   String?     // S3/R2 key to the encrypted ID image
+  // Foreign guest extras (for Form C)
+  passportNumber  String?
+  visaNumber      String?
+  visaValidUntil  DateTime?
+  portOfEntry     String?
+  nextDestination String?
+  // Meta
+  isActive        Boolean     @default(true)
+  consentGiven    Boolean     @default(false)
+  consentAt       DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  deletedAt       DateTime?
+
+  reservations    Reservation[]
+
+  @@index([mobile])
+  @@index([name])
+}
+
+// ─────────────────────────────────────────────
+// RESERVATIONS & STAYS
+// ─────────────────────────────────────────────
+
+model Reservation {
+  id               String            @id @default(cuid())
+  bookingRef       String            @unique  // RH1132 format
+  guestId          String
+  guest            Guest             @relation(fields: [guestId], references: [id])
+  roomId           String
+  room             Room              @relation(fields: [roomId], references: [id])
+  checkInDate      DateTime          @db.Date
+  checkOutDate     DateTime          @db.Date
+  actualCheckIn    DateTime?
+  actualCheckOut   DateTime?
+  totalNights      Int
+  numGuests        Int               @default(1)
+  ratePerNight     Decimal           @db.Decimal(10, 2)
+  source           String            @default("WALK_IN") // WALK_IN, PHONE, OTA, REFERRAL
+  advanceAmount    Decimal           @db.Decimal(10, 2) @default(0)
+  status           ReservationStatus @default(CONFIRMED)
+  cancellationReason String?
+  noShowAt         DateTime?
+  notes            String?
+  createdById      String?
+  createdBy        User?             @relation("CreatedByUser", fields: [createdById], references: [id])
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  charges          Charge[]
+  invoice          Invoice?
+  payments         Payment[]
+
+  @@index([guestId])
+  @@index([roomId])
+  @@index([checkInDate])
+  @@index([checkOutDate])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────
+// CHARGES (line items added during stay)
+// ─────────────────────────────────────────────
+
+model ServiceItem {
+  id             String   @id @default(cuid())
+  name           String   @unique // Laundry, Extra Bed, Food, Minibar, Late Checkout…
+  description    String?
+  defaultRate    Decimal  @db.Decimal(10, 2)
+  gstRatePercent Decimal  @db.Decimal(5, 2) @default(18.00)
+  inventoryItemId String? // optional link to deduct stock
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  charges        Charge[]
+}
+
+model Charge {
+  id              String       @id @default(cuid())
+  reservationId   String
+  reservation     Reservation  @relation(fields: [reservationId], references: [id])
+  serviceItemId   String?
+  serviceItem     ServiceItem? @relation(fields: [serviceItemId], references: [id])
+  description     String
+  quantity        Decimal      @db.Decimal(10, 3) @default(1)
+  unitRate        Decimal      @db.Decimal(10, 2)
+  amount          Decimal      @db.Decimal(10, 2)  // quantity × rate
+  gstRatePercent  Decimal      @db.Decimal(5, 2)
+  discountAmount  Decimal      @db.Decimal(10, 2)  @default(0)
+  chargedAt       DateTime     @default(now())
+  addedBy         String?
+
+  @@index([reservationId])
+}
+
+// ─────────────────────────────────────────────
+// INVOICES
+// ─────────────────────────────────────────────
+
+model Invoice {
+  id              String        @id @default(cuid())
+  invoiceNumber   String        @unique  // RH/2026-27/1132
+  financialYear   String        // "2026-27"
+  sequenceNumber  Int
+  reservationId   String        @unique
+  reservation     Reservation   @relation(fields: [reservationId], references: [id])
+  invoiceDate     DateTime      @db.Date @default(now())
+  invoiceType     InvoiceType   @default(ACCOMMODATION)
+  placeOfSupply   String        @default("Odisha")
+  reverseCharge   Boolean       @default(false)
+  // Guest snapshot at invoice time
+  guestName       String
+  guestMobile     String
+  guestAddress    String?
+  guestGstin      String?
+  // Totals (computed and stored for immutability)
+  taxableAmount   Decimal       @db.Decimal(10, 2)
+  cgstAmount      Decimal       @db.Decimal(10, 2)
+  sgstAmount      Decimal       @db.Decimal(10, 2)
+  igstAmount      Decimal       @db.Decimal(10, 2) @default(0)
+  totalGst        Decimal       @db.Decimal(10, 2)
+  grandTotal      Decimal       @db.Decimal(10, 2)
+  amountInWords   String
+  discountTotal   Decimal       @db.Decimal(10, 2) @default(0)
+  roundingAmount  Decimal       @db.Decimal(10, 2) @default(0)
+  // Status
+  paymentStatus   PaymentStatus @default(PENDING)
+  isCancelled     Boolean       @default(false)
+  cancelledAt     DateTime?
+  cancelledBy     String?
+  cancelReason    String?
+  pdfStorageKey   String?       // path to the generated PDF
+  createdById     String?
+  createdBy       User?         @relation("CreatedByUser", fields: [createdById], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  lineItems       InvoiceLine[]
+  payments        Payment[]
+  creditNotes     CreditNote[]
+
+  @@index([financialYear])
+  @@index([invoiceDate])
+  @@index([paymentStatus])
+}
+
+model InvoiceLine {
+  id             String  @id @default(cuid())
+  invoiceId      String
+  invoice        Invoice @relation(fields: [invoiceId], references: [id])
+  slNo           Int
+  description    String
+  quantity       Decimal @db.Decimal(10, 3)
+  unitRate       Decimal @db.Decimal(10, 2)
+  amount         Decimal @db.Decimal(10, 2)
+  gstRatePercent Decimal @db.Decimal(5, 2)
+  cgst           Decimal @db.Decimal(10, 2)
+  sgst           Decimal @db.Decimal(10, 2)
+  igst           Decimal @db.Decimal(10, 2) @default(0)
+
+  @@index([invoiceId])
+}
+
+model CreditNote {
+  id              String   @id @default(cuid())
+  creditNoteNumber String  @unique // CN/2026-27/001
+  invoiceId       String
+  invoice         Invoice  @relation(fields: [invoiceId], references: [id])
+  reason          String
+  amount          Decimal  @db.Decimal(10, 2)
+  issuedAt        DateTime @default(now())
+  issuedBy        String
+  pdfStorageKey   String?
+}
+
+// ─────────────────────────────────────────────
+// PAYMENTS
+// ─────────────────────────────────────────────
+
+model Payment {
+  id              String      @id @default(cuid())
+  invoiceId       String?
+  invoice         Invoice?    @relation(fields: [invoiceId], references: [id])
+  reservationId   String?
+  reservation     Reservation? @relation(fields: [reservationId], references: [id])
+  amount          Decimal     @db.Decimal(10, 2)
+  mode            PaymentMode
+  transactionId   String?
+  bankReference   String?
+  paidAt          DateTime    @default(now())
+  collectedBy     String?
+  notes           String?
+  isRefund        Boolean     @default(false)
+  refundReason    String?
+  approvedBy      String?
+
+  @@index([invoiceId])
+  @@index([reservationId])
+  @@index([paidAt])
+}
+
+// ─────────────────────────────────────────────
+// HOUSEKEEPING
+// ─────────────────────────────────────────────
+
+model HousekeepingTask {
+  id              String             @id @default(cuid())
+  roomId          String
+  status          HousekeepingStatus @default(PENDING)
+  scheduledDate   DateTime           @db.Date
+  startedAt       DateTime?
+  completedAt     DateTime?
+  assignedToId    String?
+  assignedTo      User?              @relation(fields: [assignedToId], references: [id])
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([roomId])
+  @@index([scheduledDate])
+  @@index([status])
+}
+
+model MaintenanceLog {
+  id          String   @id @default(cuid())
+  roomId      String
+  room        Room     @relation(fields: [roomId], references: [id])
+  issue       String
+  reportedBy  String?
+  reportedAt  DateTime @default(now())
+  resolvedAt  DateTime?
+  resolvedBy  String?
+  status      String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED
+  notes       String?
+}
+
+// ─────────────────────────────────────────────
+// INVENTORY
+// ─────────────────────────────────────────────
+
+model Vendor {
+  id          String     @id @default(cuid())
+  name        String
+  contactName String?
+  phone       String?
+  email       String?
+  address     String?
+  gstin       String?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  purchases   Purchase[]
+}
+
+model InventoryItem {
+  id               String          @id @default(cuid())
+  name             String          @unique
+  description      String?
+  category         String          // Linen, Toiletries, Minibar, Cleaning, etc.
+  unit             String          // pcs, kg, L, etc.
+  currentStock     Decimal         @db.Decimal(10, 3) @default(0)
+  reorderLevel     Decimal         @db.Decimal(10, 3) @default(10)
+  costPerUnit      Decimal         @db.Decimal(10, 2) @default(0)
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  stockMovements   StockMovement[]
+  purchaseLines    PurchaseLine[]
+}
+
+model Purchase {
+  id           String         @id @default(cuid())
+  purchaseRef  String         @unique
+  vendorId     String
+  vendor       Vendor         @relation(fields: [vendorId], references: [id])
+  purchaseDate DateTime       @db.Date
+  invoiceNo    String?
+  totalAmount  Decimal        @db.Decimal(10, 2)
+  notes        String?
+  createdAt    DateTime       @default(now())
+
+  lines        PurchaseLine[]
+}
+
+model PurchaseLine {
+  id              String        @id @default(cuid())
+  purchaseId      String
+  purchase        Purchase      @relation(fields: [purchaseId], references: [id])
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantity        Decimal       @db.Decimal(10, 3)
+  unitCost        Decimal       @db.Decimal(10, 2)
+  amount          Decimal       @db.Decimal(10, 2)
+}
+
+model StockMovement {
+  id              String            @id @default(cuid())
+  inventoryItemId String
+  inventoryItem   InventoryItem     @relation(fields: [inventoryItemId], references: [id])
+  type            StockMovementType
+  quantity        Decimal           @db.Decimal(10, 3) // positive = in, negative = out
+  reference       String?           // purchase ID, room number, etc.
+  notes           String?
+  movedAt         DateTime          @default(now())
+  movedBy         String?
+
+  @@index([inventoryItemId])
+  @@index([movedAt])
+}
+
+// ─────────────────────────────────────────────
+// SETTINGS
+// ─────────────────────────────────────────────
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+model TaxRate {
+  id             String   @id @default(cuid())
+  name           String   // "Accommodation <=7500", "Accommodation >7500"
+  cgstPercent    Decimal  @db.Decimal(5, 2)
+  sgstPercent    Decimal  @db.Decimal(5, 2)
+  igstPercent    Decimal  @db.Decimal(5, 2) @default(0)
+  effectiveFrom  DateTime @db.Date
+  effectiveTo    DateTime? @db.Date
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────
+// AUDIT LOG
+// ─────────────────────────────────────────────
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  userId     String?
+  user       User?       @relation(fields: [userId], references: [id])
+  action     AuditAction
+  entity     String?     // e.g. "Invoice", "Room", "Guest"
+  entityId   String?
+  meta       Json?       // any extra context
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
