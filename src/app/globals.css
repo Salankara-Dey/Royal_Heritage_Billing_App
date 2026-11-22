@@ -50,6 +50,22 @@
 }
 
 @layer components {
+  /* Form elements */
+  .form-label {
+    @apply block text-xs font-medium text-muted-foreground mb-1;
+  }
+  .form-input {
+    @apply w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-500 bg-white;
+  }
+  .form-error {
+    @apply text-red-500 text-xs mt-1;
+  }
+  .btn-primary {
+    @apply bg-navy-700 hover:bg-navy-800 text-white rounded-xl px-6 py-2.5 text-sm font-medium transition-colors disabled:opacity-60;
+  }
+  .btn-secondary {
+    @apply border border-navy-300 text-navy-700 hover:bg-navy-50 rounded-xl px-6 py-2.5 text-sm font-medium transition-colors;
+  }
   /* Sidebar */
   .sidebar {
     @apply bg-navy-700 text-gold-100 h-screen flex flex-col;
