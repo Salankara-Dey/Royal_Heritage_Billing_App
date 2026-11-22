@@ -20,9 +20,9 @@ export async function GET(req: NextRequest) {
       isActive: true,
       OR: q
         ? [
-            { name:   { contains: q, mode: "insensitive" } },
+            { name:   { contains: q } },
             { mobile: { contains: q } },
-            { email:  { contains: q, mode: "insensitive" } },
+            { email:  { contains: q } },
           ]
         : undefined,
     },

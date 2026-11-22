@@ -18,8 +18,10 @@ build/
 # Private uploads (ID documents) – stored securely off-repo
 private-uploads/
 
-# Prisma
+# Prisma / SQLite
 prisma/migrations/
+*.db
+*.db-journal
 
 # Misc
 .DS_Store

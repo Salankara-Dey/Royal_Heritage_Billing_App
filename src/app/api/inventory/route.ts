@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     where: {
       isActive: true,
       ...(category ? { category } : {}),
-      ...(lowStock  ? { currentStock: { lte: prisma.inventoryItem.fields.reorderLevel } } : {}),
+      ...(lowStock  ? { currentStock: { lte: 10 } } : {}),
     },
     orderBy: [{ category: "asc" }, { name: "asc" }],
   });

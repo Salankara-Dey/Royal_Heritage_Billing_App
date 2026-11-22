@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
       action:   "INVOICE_ISSUED",
       entity:   "Invoice",
       entityId: invoice.id,
-      meta:     { invoiceNumber: invoice.invoiceNumber, grandTotal },
+      meta:     JSON.stringify({ invoiceNumber: invoice.invoiceNumber, grandTotal }),
     },
   });
 

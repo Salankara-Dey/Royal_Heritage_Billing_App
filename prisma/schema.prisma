@@ -7,113 +7,18 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
+
+// NOTE: Switch provider to "postgresql" for production.
+// SQLite is used for local development only.
+// When switching to PostgreSQL, change @db.Decimal → remove @db decorators,
+// String → use a separate relation table, String → supported natively.
 
 // ─────────────────────────────────────────────
 // ENUMS
 // ─────────────────────────────────────────────
-
-enum Role {
-  ADMIN
-  MANAGER
-  FRONT_DESK
-  HOUSEKEEPING
-  ACCOUNTANT
-}
-
-enum RoomStatus {
-  AVAILABLE
-  RESERVED
-  OCCUPIED
-  DIRTY
-  CLEANING
-  MAINTENANCE
-  OUT_OF_ORDER
-}
-
-enum ReservationStatus {
-  PENDING
-  CONFIRMED
-  CHECKED_IN
-  CHECKED_OUT
-  CANCELLED
-  NO_SHOW
-}
-
-enum PaymentMode {
-  CASH
-  UPI
-  CARD
-  BANK_TRANSFER
-  ADVANCE_ADJUSTMENT
-}
-
-enum PaymentStatus {
-  PENDING
-  PARTIAL
-  PAID
-  REFUNDED
-}
-
-enum HousekeepingStatus {
-  PENDING
-  IN_PROGRESS
-  DONE
-}
-
-enum DocumentType {
-  AADHAAR
-  PAN
-  PASSPORT
-  DRIVING_LICENSE
-  VOTER_ID
-  OTHER
-}
-
-enum GuestType {
-  DOMESTIC
-  FOREIGN
-}
-
-enum InvoiceType {
-  ACCOMMODATION
-  SERVICE
-  FOOD
-  MISCELLANEOUS
-}
-
-enum StockMovementType {
-  PURCHASE
-  USAGE
-  WASTAGE
-  ADJUSTMENT
-  RETURN
-}
-
-enum AuditAction {
-  LOGIN
-  LOGOUT
-  LOGIN_FAILED
-  CREATE
-  UPDATE
-  DELETE
-  CHECKOUT
-  CHECKIN
-  INVOICE_ISSUED
-  INVOICE_CANCELLED
-  CREDIT_NOTE_ISSUED
-  DISCOUNT_APPLIED
-  TARIFF_CHANGED
-  TAX_CHANGED
-  EXPORT
-  PERMISSION_CHANGED
-  PASSWORD_CHANGED
-  MFA_ENABLED
-  MFA_DISABLED
-  BACKUP_CREATED
-}
 
 // ─────────────────────────────────────────────
 // USERS & AUTH
@@ -124,11 +29,11 @@ model User {
   name              String
   email             String    @unique
   passwordHash      String
-  role              Role      @default(FRONT_DESK)
+  role              String @default("FRONT_DESK")
   isActive          Boolean   @default(true)
   mfaEnabled        Boolean   @default(false)
   mfaSecret         String?   // encrypted TOTP secret
-  mfaBackupCodes    String[]  // hashed backup codes
+  mfaBackupCodes    String    @default("[]") // hashed backup codes
   failedLoginCount  Int       @default(0)
   lockedUntil       DateTime?
   lastLoginAt       DateTime?
@@ -171,10 +76,10 @@ model RoomType {
   id              String   @id @default(cuid())
   name            String   @unique  // Deluxe, Standard, Suite, etc.
   description     String?
-  baseRate        Decimal  @db.Decimal(10, 2)
+  baseRate        Decimal  
   maxOccupancy    Int      @default(2)
-  amenities       String[] // WiFi, AC, TV, etc.
-  gstRatePercent  Decimal  @db.Decimal(5, 2) @default(5.00)
+  amenities       String // WiFi, AC, TV, etc.
+  gstRatePercent  Decimal   @default(5.00)
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -189,7 +94,7 @@ model Room {
   floor       Int        // 1, 2, or 3
   roomTypeId  String
   roomType    RoomType   @relation(fields: [roomTypeId], references: [id])
-  status      RoomStatus @default(AVAILABLE)
+  status      String @default("AVAILABLE")
   notes       String?
   isActive    Boolean    @default(true)
   createdAt   DateTime   @default(now())
@@ -207,8 +112,8 @@ model RoomStatusLog {
   id         String     @id @default(cuid())
   roomId     String
   room       Room       @relation(fields: [roomId], references: [id])
-  fromStatus RoomStatus
-  toStatus   RoomStatus
+  fromStatus String
+  toStatus   String
   changedBy  String?
   reason     String?
   changedAt  DateTime   @default(now())
@@ -220,8 +125,8 @@ model TariffHistory {
   id           String   @id @default(cuid())
   roomTypeId   String
   roomType     RoomType @relation(fields: [roomTypeId], references: [id])
-  oldRate      Decimal  @db.Decimal(10, 2)
-  newRate      Decimal  @db.Decimal(10, 2)
+  oldRate      Decimal  
+  newRate      Decimal  
   effectiveFrom DateTime
   changedBy    String
   changedAt    DateTime @default(now())
@@ -241,11 +146,11 @@ model Guest {
   state           String?
   pincode         String?
   nationality     String      @default("Indian")
-  guestType       GuestType   @default(DOMESTIC)
+  guestType         String @default("DOMESTIC")
   gstin           String?     // business guests; format-validated
   purposeOfVisit  String?
   // ID document (sensitive – stored encrypted)
-  idType          DocumentType?
+  idType          String?
   idNumberMasked  String?     // last 4 digits only (Aadhaar); full for others
   idDocumentKey   String?     // S3/R2 key to the encrypted ID image
   // Foreign guest extras (for Form C)
@@ -279,16 +184,16 @@ model Reservation {
   guest            Guest             @relation(fields: [guestId], references: [id])
   roomId           String
   room             Room              @relation(fields: [roomId], references: [id])
-  checkInDate      DateTime          @db.Date
-  checkOutDate     DateTime          @db.Date
+  checkInDate      DateTime          
+  checkOutDate     DateTime          
   actualCheckIn    DateTime?
   actualCheckOut   DateTime?
   totalNights      Int
   numGuests        Int               @default(1)
-  ratePerNight     Decimal           @db.Decimal(10, 2)
+  ratePerNight     Decimal           
   source           String            @default("WALK_IN") // WALK_IN, PHONE, OTA, REFERRAL
-  advanceAmount    Decimal           @db.Decimal(10, 2) @default(0)
-  status           ReservationStatus @default(CONFIRMED)
+  advanceAmount    Decimal            @default(0)
+  status           String @default("CONFIRMED")
   cancellationReason String?
   noShowAt         DateTime?
   notes            String?
@@ -316,8 +221,8 @@ model ServiceItem {
   id             String   @id @default(cuid())
   name           String   @unique // Laundry, Extra Bed, Food, Minibar, Late Checkout…
   description    String?
-  defaultRate    Decimal  @db.Decimal(10, 2)
-  gstRatePercent Decimal  @db.Decimal(5, 2) @default(18.00)
+  defaultRate    Decimal  
+  gstRatePercent Decimal   @default(18.00)
   inventoryItemId String? // optional link to deduct stock
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
@@ -333,11 +238,11 @@ model Charge {
   serviceItemId   String?
   serviceItem     ServiceItem? @relation(fields: [serviceItemId], references: [id])
   description     String
-  quantity        Decimal      @db.Decimal(10, 3) @default(1)
-  unitRate        Decimal      @db.Decimal(10, 2)
-  amount          Decimal      @db.Decimal(10, 2)  // quantity × rate
-  gstRatePercent  Decimal      @db.Decimal(5, 2)
-  discountAmount  Decimal      @db.Decimal(10, 2)  @default(0)
+  quantity        Decimal       @default(1)
+  unitRate        Decimal      
+  amount          Decimal        // quantity × rate
+  gstRatePercent  Decimal      
+  discountAmount  Decimal        @default(0)
   chargedAt       DateTime     @default(now())
   addedBy         String?
 
@@ -355,8 +260,8 @@ model Invoice {
   sequenceNumber  Int
   reservationId   String        @unique
   reservation     Reservation   @relation(fields: [reservationId], references: [id])
-  invoiceDate     DateTime      @db.Date @default(now())
-  invoiceType     InvoiceType   @default(ACCOMMODATION)
+  invoiceDate     DateTime       @default(now())
+  invoiceType       String @default("ACCOMMODATION")
   placeOfSupply   String        @default("Odisha")
   reverseCharge   Boolean       @default(false)
   // Guest snapshot at invoice time
@@ -365,17 +270,17 @@ model Invoice {
   guestAddress    String?
   guestGstin      String?
   // Totals (computed and stored for immutability)
-  taxableAmount   Decimal       @db.Decimal(10, 2)
-  cgstAmount      Decimal       @db.Decimal(10, 2)
-  sgstAmount      Decimal       @db.Decimal(10, 2)
-  igstAmount      Decimal       @db.Decimal(10, 2) @default(0)
-  totalGst        Decimal       @db.Decimal(10, 2)
-  grandTotal      Decimal       @db.Decimal(10, 2)
+  taxableAmount   Decimal       
+  cgstAmount      Decimal       
+  sgstAmount      Decimal       
+  igstAmount      Decimal        @default(0)
+  totalGst        Decimal       
+  grandTotal      Decimal       
   amountInWords   String
-  discountTotal   Decimal       @db.Decimal(10, 2) @default(0)
-  roundingAmount  Decimal       @db.Decimal(10, 2) @default(0)
+  discountTotal   Decimal        @default(0)
+  roundingAmount  Decimal        @default(0)
   // Status
-  paymentStatus   PaymentStatus @default(PENDING)
+  paymentStatus     String @default("PENDING")
   isCancelled     Boolean       @default(false)
   cancelledAt     DateTime?
   cancelledBy     String?
@@ -401,13 +306,13 @@ model InvoiceLine {
   invoice        Invoice @relation(fields: [invoiceId], references: [id])
   slNo           Int
   description    String
-  quantity       Decimal @db.Decimal(10, 3)
-  unitRate       Decimal @db.Decimal(10, 2)
-  amount         Decimal @db.Decimal(10, 2)
-  gstRatePercent Decimal @db.Decimal(5, 2)
-  cgst           Decimal @db.Decimal(10, 2)
-  sgst           Decimal @db.Decimal(10, 2)
-  igst           Decimal @db.Decimal(10, 2) @default(0)
+  quantity       Decimal 
+  unitRate       Decimal 
+  amount         Decimal 
+  gstRatePercent Decimal 
+  cgst           Decimal 
+  sgst           Decimal 
+  igst           Decimal  @default(0)
 
   @@index([invoiceId])
 }
@@ -418,7 +323,7 @@ model CreditNote {
   invoiceId       String
   invoice         Invoice  @relation(fields: [invoiceId], references: [id])
   reason          String
-  amount          Decimal  @db.Decimal(10, 2)
+  amount          Decimal  
   issuedAt        DateTime @default(now())
   issuedBy        String
   pdfStorageKey   String?
@@ -434,8 +339,8 @@ model Payment {
   invoice         Invoice?    @relation(fields: [invoiceId], references: [id])
   reservationId   String?
   reservation     Reservation? @relation(fields: [reservationId], references: [id])
-  amount          Decimal     @db.Decimal(10, 2)
-  mode            PaymentMode
+  amount          Decimal     
+  mode            String
   transactionId   String?
   bankReference   String?
   paidAt          DateTime    @default(now())
@@ -457,8 +362,8 @@ model Payment {
 model HousekeepingTask {
   id              String             @id @default(cuid())
   roomId          String
-  status          HousekeepingStatus @default(PENDING)
-  scheduledDate   DateTime           @db.Date
+  status          String @default("PENDING")
+  scheduledDate   DateTime           
   startedAt       DateTime?
   completedAt     DateTime?
   assignedToId    String?
@@ -510,9 +415,9 @@ model InventoryItem {
   description      String?
   category         String          // Linen, Toiletries, Minibar, Cleaning, etc.
   unit             String          // pcs, kg, L, etc.
-  currentStock     Decimal         @db.Decimal(10, 3) @default(0)
-  reorderLevel     Decimal         @db.Decimal(10, 3) @default(10)
-  costPerUnit      Decimal         @db.Decimal(10, 2) @default(0)
+  currentStock     Decimal          @default(0)
+  reorderLevel     Decimal          @default(10)
+  costPerUnit      Decimal          @default(0)
   isActive         Boolean         @default(true)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
@@ -526,9 +431,9 @@ model Purchase {
   purchaseRef  String         @unique
   vendorId     String
   vendor       Vendor         @relation(fields: [vendorId], references: [id])
-  purchaseDate DateTime       @db.Date
+  purchaseDate DateTime       
   invoiceNo    String?
-  totalAmount  Decimal        @db.Decimal(10, 2)
+  totalAmount  Decimal        
   notes        String?
   createdAt    DateTime       @default(now())
 
@@ -541,17 +446,17 @@ model PurchaseLine {
   purchase        Purchase      @relation(fields: [purchaseId], references: [id])
   inventoryItemId String
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
-  quantity        Decimal       @db.Decimal(10, 3)
-  unitCost        Decimal       @db.Decimal(10, 2)
-  amount          Decimal       @db.Decimal(10, 2)
+  quantity        Decimal       
+  unitCost        Decimal       
+  amount          Decimal       
 }
 
 model StockMovement {
   id              String            @id @default(cuid())
   inventoryItemId String
   inventoryItem   InventoryItem     @relation(fields: [inventoryItemId], references: [id])
-  type            StockMovementType
-  quantity        Decimal           @db.Decimal(10, 3) // positive = in, negative = out
+  type            String
+  quantity        Decimal            // positive = in, negative = out
   reference       String?           // purchase ID, room number, etc.
   notes           String?
   movedAt         DateTime          @default(now())
@@ -575,11 +480,11 @@ model Setting {
 model TaxRate {
   id             String   @id @default(cuid())
   name           String   // "Accommodation <=7500", "Accommodation >7500"
-  cgstPercent    Decimal  @db.Decimal(5, 2)
-  sgstPercent    Decimal  @db.Decimal(5, 2)
-  igstPercent    Decimal  @db.Decimal(5, 2) @default(0)
-  effectiveFrom  DateTime @db.Date
-  effectiveTo    DateTime? @db.Date
+  cgstPercent    Decimal  
+  sgstPercent    Decimal  
+  igstPercent    Decimal   @default(0)
+  effectiveFrom  DateTime 
+  effectiveTo    DateTime? 
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
 }
@@ -592,10 +497,10 @@ model AuditLog {
   id         String      @id @default(cuid())
   userId     String?
   user       User?       @relation(fields: [userId], references: [id])
-  action     AuditAction
+  action     String
   entity     String?     // e.g. "Invoice", "Room", "Guest"
   entityId   String?
-  meta       Json?       // any extra context
+  meta       String?       // any extra context
   ipAddress  String?
   userAgent  String?
   createdAt  DateTime    @default(now())

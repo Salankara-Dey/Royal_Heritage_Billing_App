@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
       action:   "CREATE",
       entity:   "Reservation",
       entityId: reservation.id,
-      meta:     { bookingRef, roomId: body.roomId, guestId: guest.id },
+      meta:     JSON.stringify({ bookingRef, roomId: body.roomId, guestId: guest.id }),
     },
   });
 

@@ -1,8 +1,8 @@
-// Database seed script – run with: pnpm db:seed
+// Database seed script – run with: npx tsx scripts/seed.ts
 // Creates initial rooms, room types, tax rates and an admin account
 
-import { PrismaClient, Role } from "@prisma/client";
-// import argon2 from "argon2"; // uncomment when installed
+import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
@@ -18,8 +18,8 @@ async function main() {
       description: "Comfortable room with all basic amenities",
       baseRate: 1800,
       maxOccupancy: 2,
-      amenities: ["AC", "TV", "WiFi", "Attached Bathroom", "Hot Water"],
-      gstRatePercent: 12, // confirm with CA
+      amenities: JSON.stringify(["AC", "TV", "WiFi", "Attached Bathroom", "Hot Water"]),
+      gstRatePercent: 12,
     },
   });
 
@@ -31,7 +31,7 @@ async function main() {
       description: "Spacious room with premium furnishings",
       baseRate: 2800,
       maxOccupancy: 2,
-      amenities: ["AC", "LED TV", "WiFi", "King Bed", "Mini Fridge", "Balcony", "Hot Water"],
+      amenities: JSON.stringify(["AC", "LED TV", "WiFi", "King Bed", "Mini Fridge", "Balcony", "Hot Water"]),
       gstRatePercent: 12,
     },
   });
@@ -44,7 +44,7 @@ async function main() {
       description: "Luxury suite with separate living area",
       baseRate: 4500,
       maxOccupancy: 3,
-      amenities: ["AC", "65\" LED TV", "WiFi", "King Bed", "Mini Bar", "Jacuzzi", "Living Area", "Hot Water"],
+      amenities: JSON.stringify(["AC", "65\" LED TV", "WiFi", "King Bed", "Mini Bar", "Jacuzzi", "Living Area", "Hot Water"]),
       gstRatePercent: 18,
     },
   });
@@ -83,12 +83,13 @@ async function main() {
   console.log("✅ 15 rooms seeded (101-305)");
 
   // ── Tax rates ─────────────────────────────────────────────────────────────
+  // Delete existing and re-create (no unique index on name in TaxRate)
+  await prisma.taxRate.deleteMany({});
   await prisma.taxRate.createMany({
-    skipDuplicates: true,
     data: [
-      { name: "Accommodation ≤₹1000/night",  cgstPercent: 0,  sgstPercent: 0,  igstPercent: 0,  effectiveFrom: new Date("2024-04-01") },
-      { name: "Accommodation ₹1001-₹7500/night", cgstPercent: 6,  sgstPercent: 6,  igstPercent: 0,  effectiveFrom: new Date("2024-04-01") },
-      { name: "Accommodation >₹7500/night",  cgstPercent: 9,  sgstPercent: 9,  igstPercent: 0,  effectiveFrom: new Date("2024-04-01") },
+      { name: "Accommodation upto Rs1000/night",   cgstPercent: 0, sgstPercent: 0, igstPercent: 0, effectiveFrom: new Date("2024-04-01") },
+      { name: "Accommodation Rs1001-Rs7500/night",  cgstPercent: 6, sgstPercent: 6, igstPercent: 0, effectiveFrom: new Date("2024-04-01") },
+      { name: "Accommodation above Rs7500/night",   cgstPercent: 9, sgstPercent: 9, igstPercent: 0, effectiveFrom: new Date("2024-04-01") },
     ],
   });
   console.log("✅ Tax rates seeded");
@@ -116,17 +117,16 @@ async function main() {
   console.log("✅ Service items seeded");
 
   // ── Admin user ────────────────────────────────────────────────────────────
-  // const hash = await argon2.hash("ChangeMe@2026!", { type: argon2.argon2id });
-  const hash = "$argon2id$placeholder_hash_replace_before_go_live";
+  const hash = await bcrypt.hash("ChangeMe@2026!", 12);
 
   await prisma.user.upsert({
     where: { email: "admin@royalheritage.com" },
     update: {},
     create: {
-      name:          "Admin",
-      email:         "admin@royalheritage.com",
-      passwordHash:  hash,
-      role:          Role.ADMIN,
+      name:               "Admin",
+      email:              "admin@royalheritage.com",
+      passwordHash:       hash,
+      role:               "ADMIN",
       mustChangePassword: true,
     },
   });
@@ -146,13 +146,13 @@ async function main() {
     { key: "checkin_time",      value: "12:00" },
     { key: "checkout_time",     value: "11:00" },
     { key: "invoice_prefix",    value: "RH" },
-    { key: "invoice_terms",     value: "1. Check-out time is 11:00 AM.\n2. Any damages to hotel property will be charged extra.\n3. This is a computer generated invoice and does not require a physical signature.\n4. Cancellation policy applies as per booking source." },
+    { key: "invoice_terms",     value: "1. Check-out time is 11:00 AM.\n2. Any damages to hotel property will be charged extra.\n3. This is a computer generated invoice and does not require a physical signature.\n4. Goods once sold / services rendered cannot be taken back." },
     { key: "currency",          value: "INR" },
   ];
 
   for (const s of settings) {
     await prisma.setting.upsert({
-      where: { key: s.key },
+      where:  { key: s.key },
       update: { value: s.value },
       create: s,
     });
@@ -177,7 +177,7 @@ async function main() {
 
   for (const item of inventory) {
     await prisma.inventoryItem.upsert({
-      where: { name: item.name },
+      where:  { name: item.name },
       update: {},
       create: item,
     });
