@@ -43,23 +43,18 @@ export const useRoomFilterStore = create<RoomFilterState>()((set) => ({
   resetFilters:    ()  => set({ statusFilter: "ALL", floorFilter: "ALL", typeFilter: "ALL" }),
 }));
 
-// ─── UI store (sidebar collapse, toast queue) ─────────────────────────────────
+// ─── UI store (mobile sidebar drawer) ─────────────────────────────────────────
 interface UIState {
   sidebarOpen: boolean;
   toggleSidebar: () => void;
   setSidebarOpen: (v: boolean) => void;
 }
 
-export const useUIStore = create<UIState>()(
-  persist(
-    (set) => ({
-      sidebarOpen:    true,
-      toggleSidebar:  () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
-      setSidebarOpen: (v) => set({ sidebarOpen: v }),
-    }),
-    { name: "rh-ui" }
-  )
-);
+export const useUIStore = create<UIState>()((set) => ({
+  sidebarOpen:    false,
+  toggleSidebar:  () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+  setSidebarOpen: (v) => set({ sidebarOpen: v }),
+}));
 
 // ─── Dashboard KPI cache ──────────────────────────────────────────────────────
 interface DashboardState {
