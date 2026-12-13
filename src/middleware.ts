@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/api/auth"];
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/api/auth", "/api/health"];
 const SECRET_KEY = new TextEncoder().encode(
   process.env.AUTH_SECRET || "royal_heritage_secret_key_change_in_production_min_32_chars"
 );

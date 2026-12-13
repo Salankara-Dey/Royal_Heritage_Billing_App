@@ -1,17 +1,21 @@
+import crypto from "crypto";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
+import { prisma } from "@/lib/db/prisma";
 
 export type Role = "ADMIN" | "MANAGER" | "FRONT_DESK" | "HOUSEKEEPING" | "ACCOUNTANT";
 
 export type SessionUser = {
-  id:    string;
-  name:  string;
+  id: string;
+  name: string;
   email: string;
-  role:  Role;
+  role: Role;
+  mustChangePassword?: boolean;
 };
 
 export type Session = {
   user: SessionUser;
+  sessionId?: string;
   expiresAt: Date;
 };
 
@@ -19,27 +23,48 @@ const SECRET_KEY = new TextEncoder().encode(
   process.env.AUTH_SECRET || "royal_heritage_secret_key_change_in_production_min_32_chars"
 );
 
-export async function createSessionToken(user: SessionUser): Promise<string> {
-  return await new SignJWT({
+export async function createSession(user: SessionUser, ipAddress?: string, userAgent?: string) {
+  const jti = crypto.randomUUID();
+  const refreshToken = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000);
+
+  const token = await new SignJWT({
     id: user.id,
     name: user.name,
     email: user.email,
     role: user.role,
+    jti,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("8h")
     .sign(SECRET_KEY);
+
+  await prisma.session.create({
+    data: {
+      userId: user.id,
+      token: jti,
+      refreshToken,
+      ipAddress: ipAddress ?? null,
+      userAgent: userAgent ?? null,
+      expiresAt,
+    },
+  });
+
+  return { token, expiresAt, jti };
 }
 
-export async function verifySessionToken(token: string): Promise<SessionUser | null> {
+export async function verifySessionToken(token: string): Promise<{ user: SessionUser; jti?: string } | null> {
   try {
     const { payload } = await jwtVerify(token, SECRET_KEY);
     return {
-      id: payload.id as string,
-      name: payload.name as string,
-      email: payload.email as string,
-      role: payload.role as Role,
+      user: {
+        id: payload.id as string,
+        name: payload.name as string,
+        email: payload.email as string,
+        role: payload.role as Role,
+      },
+      jti: payload.jti as string | undefined,
     };
   } catch {
     return null;
@@ -51,11 +76,65 @@ export async function getSession(): Promise<Session | null> {
   const token = cookieStore.get("rh_session")?.value;
   if (!token) return null;
 
-  const user = await verifySessionToken(token);
-  if (!user) return null;
+  const verified = await verifySessionToken(token);
+  if (!verified) return null;
+
+  // Check DB revocation & user active status
+  if (verified.jti) {
+    const dbSession = await prisma.session.findUnique({
+      where: { token: verified.jti },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isActive: true,
+            mustChangePassword: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !dbSession ||
+      dbSession.isRevoked ||
+      dbSession.expiresAt < new Date() ||
+      !dbSession.user.isActive
+    ) {
+      return null;
+    }
+
+    return {
+      user: {
+        id: dbSession.user.id,
+        name: dbSession.user.name,
+        email: dbSession.user.email,
+        role: dbSession.user.role as Role,
+        mustChangePassword: dbSession.user.mustChangePassword,
+      },
+      sessionId: dbSession.id,
+      expiresAt: dbSession.expiresAt,
+    };
+  }
 
   return {
-    user,
+    user: verified.user,
     expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000),
   };
+}
+
+export async function revokeCurrentSession() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("rh_session")?.value;
+  if (!token) return;
+
+  const verified = await verifySessionToken(token);
+  if (verified?.jti) {
+    await prisma.session.updateMany({
+      where: { token: verified.jti, isRevoked: false },
+      data: { isRevoked: true },
+    });
+  }
 }

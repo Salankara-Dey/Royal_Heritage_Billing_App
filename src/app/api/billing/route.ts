@@ -1,4 +1,4 @@
-// Billing API: GET /api/billing (invoices list), POST /api/billing (generate invoice)
+// Billing API: GET /api/billing (invoices list + unbilled stays), POST /api/billing (generate invoice)
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
@@ -21,24 +21,55 @@ export async function GET(req: NextRequest) {
   const from   = searchParams.get("from");
   const to     = searchParams.get("to");
 
-  const invoices = await prisma.invoice.findMany({
-    where: {
-      ...(status ? { paymentStatus: status as any } : {}),
-      ...(from || to
-        ? {
-            invoiceDate: {
-              ...(from ? { gte: new Date(from) } : {}),
-              ...(to   ? { lte: new Date(to)   } : {}),
-            },
-          }
-        : {}),
-    },
-    include: { lineItems: true, payments: true },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+  const [invoices, unbilledReservations, creditNotes] = await Promise.all([
+    prisma.invoice.findMany({
+      where: {
+        ...(status && status !== "ALL" ? { paymentStatus: status } : {}),
+        ...(from || to
+          ? {
+              invoiceDate: {
+                ...(from ? { gte: new Date(from) } : {}),
+                ...(to   ? { lte: new Date(to)   } : {}),
+              },
+            }
+          : {}),
+      },
+      include: {
+        lineItems: { orderBy: { slNo: "asc" } },
+        payments: { orderBy: { paidAt: "desc" } },
+        creditNotes: true,
+        reservation: {
+          include: {
+            guest: true,
+            room: { include: { roomType: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+    prisma.reservation.findMany({
+      where: {
+        invoice: null,
+        status: { in: ["CHECKED_IN", "CHECKED_OUT", "CONFIRMED"] },
+      },
+      include: {
+        guest: { select: { name: true, mobile: true } },
+        room: { include: { roomType: true } },
+        charges: true,
+      },
+      orderBy: { checkInDate: "desc" },
+    }),
+    prisma.creditNote.findMany({
+      include: {
+        invoice: { select: { invoiceNumber: true, guestName: true } },
+      },
+      orderBy: { issuedAt: "desc" },
+      take: 100,
+    }),
+  ]);
 
-  return NextResponse.json(invoices);
+  return NextResponse.json({ invoices, unbilledReservations, creditNotes });
 }
 
 export async function POST(req: NextRequest) {
@@ -49,16 +80,18 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { reservationId } = body;
+  const { reservationId, placeOfSupply, reverseCharge } = body;
 
   if (!reservationId) {
     return NextResponse.json({ message: "reservationId required" }, { status: 400 });
   }
 
-  // Prevent duplicate invoice
   const existing = await prisma.invoice.findUnique({ where: { reservationId } });
   if (existing) {
-    return NextResponse.json({ message: "Invoice already issued for this reservation" }, { status: 409 });
+    return NextResponse.json(
+      { message: "Invoice already issued for this reservation", invoice: existing },
+      { status: 409 }
+    );
   }
 
   const reservation = await prisma.reservation.findUnique({
@@ -67,7 +100,11 @@ export async function POST(req: NextRequest) {
   });
   if (!reservation) return NextResponse.json({ message: "Reservation not found" }, { status: 404 });
 
-  // Build line items
+  const hotelStateSetting = await prisma.setting.findUnique({ where: { key: "hotel_state" } });
+  const hotelState = hotelStateSetting?.value ?? process.env.HOTEL_STATE ?? "Odisha";
+  const supplyState = placeOfSupply || reservation.guest.state || hotelState;
+  const isInterState = supplyState.trim().toLowerCase() !== hotelState.trim().toLowerCase();
+
   const lines: Array<{
     slNo: number; description: string; quantity: number;
     unitRate: number; amount: number; gstRatePercent: number;
@@ -75,51 +112,60 @@ export async function POST(req: NextRequest) {
   }> = [];
 
   let slNo = 1;
-  // Room accommodation line
   const nights  = reservation.totalNights;
   const rate    = Number(reservation.ratePerNight);
   const roomAmt = nights * rate;
-  const roomGst = computeGst(roomAmt, Number(reservation.room.roomType.gstRatePercent));
+  const roomGstRate = Number(reservation.room.roomType.gstRatePercent);
+  const roomGst = computeGst(roomAmt, roomGstRate, isInterState);
+
   lines.push({
     slNo:           slNo++,
     description:    `${reservation.room.roomType.name} (${nights} Night${nights > 1 ? "s" : ""})`,
     quantity:       nights,
     unitRate:       rate,
     amount:         roomAmt,
-    gstRatePercent: Number(reservation.room.roomType.gstRatePercent),
+    gstRatePercent: roomGstRate,
     cgst:           roomGst.cgstAmount,
     sgst:           roomGst.sgstAmount,
     igst:           roomGst.igstAmount,
   });
 
-  // Extra charges
   for (const charge of reservation.charges) {
-    const amt     = Number(charge.amount) - Number(charge.discountAmount);
-    const gst     = computeGst(amt, Number(charge.gstRatePercent));
+    const amt = Math.max(0, Number(charge.amount) - Number(charge.discountAmount));
+    const chargeGstRate = Number(charge.gstRatePercent);
+    const gst = computeGst(amt, chargeGstRate, isInterState);
     lines.push({
       slNo:           slNo++,
       description:    charge.description,
       quantity:       Number(charge.quantity),
       unitRate:       Number(charge.unitRate),
       amount:         amt,
-      gstRatePercent: Number(charge.gstRatePercent),
+      gstRatePercent: chargeGstRate,
       cgst:           gst.cgstAmount,
       sgst:           gst.sgstAmount,
       igst:           gst.igstAmount,
     });
   }
 
-  const taxableAmount = lines.reduce((s, l) => s + l.amount, 0);
-  const cgstAmount    = lines.reduce((s, l) => s + l.cgst, 0);
-  const sgstAmount    = lines.reduce((s, l) => s + l.sgst, 0);
-  const igstAmount    = lines.reduce((s, l) => s + l.igst, 0);
-  const totalGst      = cgstAmount + sgstAmount + igstAmount;
-  const grandTotal    = taxableAmount + totalGst;
+  const taxableAmount = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  const cgstAmount    = Math.round(lines.reduce((s, l) => s + l.cgst, 0) * 100) / 100;
+  const sgstAmount    = Math.round(lines.reduce((s, l) => s + l.sgst, 0) * 100) / 100;
+  const igstAmount    = Math.round(lines.reduce((s, l) => s + l.igst, 0) * 100) / 100;
+  const totalGst      = Math.round((cgstAmount + sgstAmount + igstAmount) * 100) / 100;
+  const rawTotal      = taxableAmount + totalGst;
+  const grandTotal    = Math.round(rawTotal);
+  const roundingAmount = Math.round((grandTotal - rawTotal) * 100) / 100;
 
-  // Sequential invoice number (atomic with transaction)
-  const fy    = financialYear();
-  const count = await prisma.invoice.count({ where: { financialYear: fy } });
-  const seq   = count + 1;
+  const fy = financialYear();
+  const lastInvoice = await prisma.invoice.findFirst({
+    where: { financialYear: fy },
+    orderBy: { sequenceNumber: "desc" },
+  });
+  const seq = (lastInvoice?.sequenceNumber ?? 1131) + 1;
+
+  const advancePaid = Number(reservation.advanceAmount ?? 0);
+  const initialPaymentStatus =
+    advancePaid >= grandTotal ? "PAID" : advancePaid > 0 ? "PARTIAL" : "PENDING";
 
   const invoice = await prisma.invoice.create({
     data: {
@@ -128,25 +174,46 @@ export async function POST(req: NextRequest) {
       sequenceNumber: seq,
       reservationId,
       invoiceType:    "ACCOMMODATION",
-      placeOfSupply:  process.env.HOTEL_STATE ?? "Odisha",
+      placeOfSupply:  supplyState,
+      reverseCharge:  Boolean(reverseCharge),
       guestName:      reservation.guest.name,
       guestMobile:    reservation.guest.mobile,
-      guestAddress:   reservation.guest.address ?? "",
-      guestGstin:     reservation.guest.gstin ?? null,
+      guestAddress:   [reservation.guest.address, reservation.guest.city, reservation.guest.state].filter(Boolean).join(", "),
+      guestGstin:     reservation.guest.gstin || null,
       taxableAmount,
       cgstAmount,
       sgstAmount,
       igstAmount,
       totalGst,
       grandTotal,
+      roundingAmount,
       amountInWords:  amountInWords(grandTotal),
-      paymentStatus:  "PENDING",
+      paymentStatus:  initialPaymentStatus,
       createdById:    session.user.id,
       lineItems: {
         create: lines,
       },
+      ...(advancePaid > 0
+        ? {
+            payments: {
+              create: {
+                reservationId,
+                amount: advancePaid,
+                mode: "ADVANCE_ADJUSTMENT",
+                collectedBy: session.user.id,
+                notes: "Advance deposit adjusted at invoice generation",
+              },
+            },
+          }
+        : {}),
     },
-    include: { lineItems: true },
+    include: {
+      lineItems: true,
+      payments: true,
+      reservation: {
+        include: { guest: true, room: { include: { roomType: true } } },
+      },
+    },
   });
 
   await prisma.auditLog.create({

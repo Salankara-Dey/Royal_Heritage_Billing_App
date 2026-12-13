@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   BedDouble,
@@ -13,20 +13,30 @@ import {
   BarChart3,
   Settings,
   LogOut,
+  X,
 } from "lucide-react";
 import Image from "next/image";
 import { cn } from "@/lib/utils/cn";
+import { useUIStore } from "@/store";
+import type { Role } from "@/lib/auth/session";
 
-const NAV_ITEMS = [
-  { href: "/dashboard",      label: "Dashboard",    icon: LayoutDashboard },
-  { href: "/rooms",          label: "Rooms",        icon: BedDouble },
-  { href: "/reservations",   label: "Reservations", icon: CalendarDays },
-  { href: "/guests",         label: "Guests",       icon: Users },
-  { href: "/billing",        label: "Billing",      icon: Receipt },
-  { href: "/housekeeping",   label: "Housekeeping", icon: Sparkles },
-  { href: "/inventory",      label: "Inventory",    icon: Package },
-  { href: "/reports",        label: "Reports",      icon: BarChart3 },
-  { href: "/settings",       label: "Settings",     icon: Settings },
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  roles: Role[];
+};
+
+const NAV_ITEMS: NavItem[] = [
+  { href: "/dashboard",    label: "Dashboard",    icon: LayoutDashboard, roles: ["ADMIN", "MANAGER", "FRONT_DESK", "HOUSEKEEPING", "ACCOUNTANT"] },
+  { href: "/rooms",        label: "Rooms",        icon: BedDouble,       roles: ["ADMIN", "MANAGER", "FRONT_DESK", "HOUSEKEEPING"] },
+  { href: "/reservations", label: "Reservations", icon: CalendarDays,    roles: ["ADMIN", "MANAGER", "FRONT_DESK"] },
+  { href: "/guests",       label: "Guests",       icon: Users,           roles: ["ADMIN", "MANAGER", "FRONT_DESK", "ACCOUNTANT"] },
+  { href: "/billing",      label: "Billing",      icon: Receipt,         roles: ["ADMIN", "MANAGER", "FRONT_DESK", "ACCOUNTANT"] },
+  { href: "/housekeeping", label: "Housekeeping", icon: Sparkles,        roles: ["ADMIN", "MANAGER", "FRONT_DESK", "HOUSEKEEPING"] },
+  { href: "/inventory",    label: "Inventory",    icon: Package,         roles: ["ADMIN", "MANAGER", "FRONT_DESK", "ACCOUNTANT"] },
+  { href: "/reports",      label: "Reports",      icon: BarChart3,       roles: ["ADMIN", "MANAGER", "ACCOUNTANT"] },
+  { href: "/settings",     label: "Settings",     icon: Settings,        roles: ["ADMIN", "MANAGER", "FRONT_DESK", "HOUSEKEEPING", "ACCOUNTANT"] },
 ];
 
 interface SidebarProps {
@@ -35,16 +45,40 @@ interface SidebarProps {
 
 export default function Sidebar({ user }: SidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { sidebarOpen, setSidebarOpen } = useUIStore();
 
-  return (
-    <aside className="sidebar hidden md:flex">
+  const visibleItems = NAV_ITEMS.filter((item) =>
+    item.roles.includes(user.role as Role)
+  );
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    });
+    router.replace("/login");
+    router.refresh();
+  };
+
+  const navContent = (
+    <>
       {/* Logo */}
-      <div className="flex flex-col items-center py-6 px-4 border-b border-navy-600">
+      <div className="flex flex-col items-center py-6 px-4 border-b border-navy-600 relative">
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(false)}
+          className="md:hidden absolute right-3 top-3 text-gold-300 hover:text-white p-1"
+          aria-label="Close menu"
+        >
+          <X size={18} />
+        </button>
         <Image
-          src="/logos/logo-gold-black.png"
+          src="/logos/logo-dark.jpg"
           alt="Royal Heritage"
-          width={52}
-          height={52}
+          width={56}
+          height={56}
+          className="rounded-xl border border-gold-500/40 object-cover"
         />
         <span className="font-serif text-sm text-gold-300 mt-2 text-center leading-tight">
           The Royal Heritage
@@ -55,12 +89,13 @@ export default function Sidebar({ user }: SidebarProps) {
       {/* Nav */}
       <nav className="flex-1 py-4 px-3 overflow-y-auto">
         <ul className="space-y-0.5">
-          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+          {visibleItems.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
               <li key={href}>
                 <Link
                   href={href}
+                  onClick={() => setSidebarOpen(false)}
                   className={cn("sidebar-link", active && "active")}
                 >
                   <Icon size={16} />
@@ -80,19 +115,35 @@ export default function Sidebar({ user }: SidebarProps) {
           </div>
           <div className="min-w-0">
             <p className="text-sm text-gold-100 font-medium truncate">{user.name}</p>
-            <p className="text-gold-500 text-[10px] uppercase">{user.role}</p>
+            <p className="text-gold-500 text-[10px] uppercase">{user.role.replace("_", " ")}</p>
           </div>
         </div>
-        <form action="/api/auth/logout" method="POST">
-          <button
-            type="submit"
-            className="sidebar-link w-full text-red-400 hover:text-red-300 hover:bg-red-900/20"
-          >
-            <LogOut size={15} />
-            Sign Out
-          </button>
-        </form>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="sidebar-link w-full text-red-400 hover:text-red-300 hover:bg-red-900/20"
+        >
+          <LogOut size={15} />
+          Sign Out
+        </button>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      <aside className="sidebar hidden md:flex">{navContent}</aside>
+
+      {/* Mobile drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <aside className="sidebar relative z-10 flex w-64">{navContent}</aside>
+        </div>
+      )}
+    </>
   );
 }

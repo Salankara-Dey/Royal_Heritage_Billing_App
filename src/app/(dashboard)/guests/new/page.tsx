@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2, User, Phone, Mail, MapPin, CreditCard, Globe, Shield } from "lucide-react";
+import { Loader2, User, MapPin, CreditCard, Globe, Shield } from "lucide-react";
 
 const GuestFormSchema = z.object({
   name:          z.string().min(2, "Name must be at least 2 characters"),

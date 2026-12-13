@@ -11,10 +11,9 @@ import {
   Cell,
 } from "recharts";
 
-const data = Array.from({ length: 30 }, (_, i) => ({
-  day: `Nov ${i + 1}`,
-  occupancy: Math.floor(Math.random() * 100),
-}));
+interface Props {
+  data: { day: string; occupancy: number }[];
+}
 
 const getColor = (val: number) => {
   if (val >= 80) return "#10b981";
@@ -22,7 +21,7 @@ const getColor = (val: number) => {
   return "#ef4444";
 };
 
-export default function OccupancyChart() {
+export default function OccupancyChart({ data }: Props) {
   return (
     <div className="bg-white rounded-2xl border shadow-sm p-5">
       <div className="flex items-center justify-between mb-4">
@@ -35,8 +34,13 @@ export default function OccupancyChart() {
         <BarChart data={data} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
           <XAxis dataKey="day" tick={{ fontSize: 10 }} tickLine={false} />
-          <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${v}%`} domain={[0, 100]} />
+          <YAxis
+            tick={{ fontSize: 10 }}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v) => `${v}%`}
+            domain={[0, 100]}
+          />
           <Tooltip
             formatter={(v: number) => [`${v}%`, "Occupancy"]}
             contentStyle={{ fontSize: 12, borderRadius: 8 }}

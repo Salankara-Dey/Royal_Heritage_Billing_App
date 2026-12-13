@@ -62,10 +62,11 @@ export default function LoginPage() {
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">
           <Image
-            src="/logos/logo-gold-black.png"
+            src="/logos/logo-dark.jpg"
             alt="The Royal Heritage"
             width={96}
             height={96}
+            className="rounded-2xl border border-gold-500/40 shadow-lg object-cover"
             priority
           />
           <h1 className="font-serif text-2xl text-gold-300 mt-4 tracking-wide">

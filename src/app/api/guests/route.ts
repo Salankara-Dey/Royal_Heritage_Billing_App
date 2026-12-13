@@ -7,7 +7,6 @@ import { GuestSchema } from "@/lib/validators/schemas";
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-  // Housekeeping cannot view guest data
   if (session.user.role === "HOUSEKEEPING") {
     return NextResponse.json({ message: "Forbidden" }, { status: 403 });
   }
@@ -27,16 +26,37 @@ export async function GET(req: NextRequest) {
         : undefined,
     },
     select: {
-      id: true, name: true, mobile: true, email: true,
-      nationality: true, guestType: true, idType: true,
-      // Do NOT return idNumberMasked or idDocumentKey to listing endpoints
+      id: true,
+      name: true,
+      mobile: true,
+      email: true,
+      address: true,
+      city: true,
+      state: true,
+      pincode: true,
+      nationality: true,
+      guestType: true,
+      idType: true,
+      consentGiven: true,
       createdAt: true,
+      reservations: {
+        select: { checkInDate: true },
+        orderBy: { checkInDate: "desc" },
+        take: 1,
+      },
+      _count: { select: { reservations: true } },
     },
-    orderBy: { name: "asc" },
+    orderBy: { createdAt: "desc" },
     take: 100,
   });
 
-  return NextResponse.json(guests);
+  return NextResponse.json(
+    guests.map((g) => ({
+      ...g,
+      totalStays: g._count.reservations,
+      lastStay: g.reservations[0]?.checkInDate ?? null,
+    }))
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -50,10 +70,14 @@ export async function POST(req: NextRequest) {
   try {
     body = GuestSchema.parse(await req.json());
   } catch (e: any) {
-    return NextResponse.json({ message: e.errors }, { status: 400 });
+    return NextResponse.json({ message: e.errors?.[0]?.message ?? "Validation error" }, { status: 400 });
   }
 
-  // Collect consent timestamp
+  // Mask Aadhaar automatically if someone enters 12 digits
+  if (body.idType === "AADHAAR" && body.idNumberMasked && body.idNumberMasked.length > 4) {
+    body.idNumberMasked = `XXXX-XXXX-${body.idNumberMasked.replace(/\D/g, "").slice(-4)}`;
+  }
+
   if (body.consentGiven) {
     body.consentAt = new Date();
   }

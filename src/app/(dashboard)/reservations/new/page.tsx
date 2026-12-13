@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -9,51 +9,61 @@ import { toast } from "sonner";
 import { Loader2, Calendar, BedDouble, Users, IndianRupee } from "lucide-react";
 import { differenceInDays, format, parseISO } from "date-fns";
 
-const ReservationSchema = z.object({
-  guestMobile:  z.string().regex(/^[6-9]\d{9}$/, "Invalid mobile number"),
-  roomId:       z.string().min(1, "Select a room"),
-  checkInDate:  z.string().min(1, "Required"),
-  checkOutDate: z.string().min(1, "Required"),
-  numGuests:    z.coerce.number().int().min(1).max(6),
-  source:       z.enum(["WALK_IN","PHONE","OTA","REFERRAL"]),
-  advanceAmount:z.coerce.number().min(0).default(0),
-  notes:        z.string().optional(),
-}).refine(d => d.checkOutDate > d.checkInDate, {
+const ReservationFormSchema = z.object({
+  guestMobile:   z.string().regex(/^[6-9]\d{9}$/, "Invalid 10-digit mobile number"),
+  guestName:     z.string().optional(),
+  roomId:        z.string().min(1, "Select a room"),
+  checkInDate:   z.string().min(1, "Required"),
+  checkOutDate:  z.string().min(1, "Required"),
+  numGuests:     z.coerce.number().int().min(1).max(6),
+  source:        z.enum(["WALK_IN","PHONE","OTA","REFERRAL"]),
+  advanceAmount: z.coerce.number().min(0).default(0),
+  notes:         z.string().optional(),
+}).refine((d) => d.checkOutDate > d.checkInDate, {
   message: "Check-out must be after check-in",
   path: ["checkOutDate"],
 });
 
-type FormData = z.infer<typeof ReservationSchema>;
+type FormData = z.infer<typeof ReservationFormSchema>;
 
-// Mock available rooms – replace with API call
-const AVAILABLE_ROOMS = [
-  { id: "r101", number: "101", type: "Standard Room", rate: 1800 },
-  { id: "r104", number: "104", type: "Standard Room", rate: 1800 },
-  { id: "r201", number: "201", type: "Standard Room", rate: 1800 },
-  { id: "r202", number: "202", type: "Standard Room", rate: 1800 },
-  { id: "r204", number: "204", type: "Deluxe Room",   rate: 2800 },
-  { id: "r301", number: "301", type: "Suite",         rate: 4500 },
-  { id: "r302", number: "302", type: "Deluxe Room",   rate: 2800 },
-  { id: "r304", number: "304", type: "Suite",         rate: 4500 },
-];
+interface RoomOption {
+  id: string;
+  number: string;
+  status: string;
+  roomType: { name: string; baseRate: number | string; gstRatePercent: number | string };
+}
 
-export default function NewReservationPage() {
+function NewReservationForm() {
   const router       = useRouter();
   const searchParams = useSearchParams();
-  const [loading, setLoading]     = useState(false);
-  const [nights, setNights]       = useState(0);
-  const [guestName, setGuestName] = useState("");
-  const [selectedRate, setSelectedRate] = useState(0);
+  const [rooms, setRooms]             = useState<RoomOption[]>([]);
+  const [loading, setLoading]         = useState(false);
+  const [nights, setNights]           = useState(0);
+  const [foundGuest, setFoundGuest]   = useState<string>("");
 
-  const { register, handleSubmit, watch, formState: { errors } } = useForm<FormData>({
-    resolver: zodResolver(ReservationSchema),
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<FormData>({
+    resolver: zodResolver(ReservationFormSchema),
     defaultValues: {
       source: "WALK_IN",
       numGuests: 1,
       advanceAmount: 0,
+      checkInDate: format(new Date(), "yyyy-MM-dd"),
       roomId: searchParams.get("room") ?? "",
     },
   });
+
+  useEffect(() => {
+    fetch("/api/rooms")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: RoomOption[]) => {
+        setRooms(list);
+        const param = searchParams.get("room");
+        if (param) {
+          const match = list.find((rm) => rm.id === param || rm.number === param);
+          if (match) setValue("roomId", match.id);
+        }
+      });
+  }, [searchParams, setValue]);
 
   const checkIn  = watch("checkInDate");
   const checkOut = watch("checkOutDate");
@@ -67,30 +77,30 @@ export default function NewReservationPage() {
     }
   }, [checkIn, checkOut]);
 
-  useEffect(() => {
-    const room = AVAILABLE_ROOMS.find(r => r.id === roomId);
-    setSelectedRate(room?.rate ?? 0);
-  }, [roomId]);
+  const selectedRoom = rooms.find((r) => r.id === roomId);
+  const selectedRate = Number(selectedRoom?.roomType.baseRate ?? 0);
+  const gstPercent   = Number(selectedRoom?.roomType.gstRatePercent ?? 12);
 
-  // Guest lookup
   const handleGuestLookup = async (mobile: string) => {
-    if (mobile.length !== 10) { setGuestName(""); return; }
+    if (mobile.length !== 10) { setFoundGuest(""); return; }
     try {
       const res  = await fetch(`/api/guests?q=${mobile}`);
       const data = await res.json();
       if (data.length > 0) {
-        setGuestName(data[0].name);
-        toast.success(`Guest found: ${data[0].name}`);
+        setFoundGuest(data[0].name);
+        setValue("guestName", data[0].name);
+        toast.success(`Returning guest: ${data[0].name}`);
       } else {
-        setGuestName("");
-        toast.info("New guest – will be registered after booking.");
+        setFoundGuest("");
       }
-    } catch { setGuestName(""); }
+    } catch {
+      setFoundGuest("");
+    }
   };
 
   const estimatedTotal = nights * selectedRate;
-  const gstAmount      = Math.round(estimatedTotal * 0.12 * 100) / 100; // 12% placeholder
-  const grandTotal     = estimatedTotal + gstAmount;
+  const gstAmount      = Math.round(estimatedTotal * (gstPercent / 100) * 100) / 100;
+  const grandTotal     = Math.round(estimatedTotal + gstAmount);
 
   const onSubmit = async (data: FormData) => {
     setLoading(true);
@@ -119,7 +129,6 @@ export default function NewReservationPage() {
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-
         {/* ── Guest ── */}
         <section className="bg-white rounded-2xl border shadow-sm p-6 space-y-4">
           <h2 className="font-semibold text-navy-700 flex items-center gap-2"><Users size={16}/> Guest</h2>
@@ -130,26 +139,29 @@ export default function NewReservationPage() {
                 {...register("guestMobile")}
                 type="tel"
                 maxLength={10}
-                placeholder="Enter mobile to look up guest"
+                placeholder="9876543210"
                 className="form-input"
-                onChange={e => {
+                onChange={(e) => {
                   register("guestMobile").onChange(e);
                   handleGuestLookup(e.target.value);
                 }}
               />
               {errors.guestMobile && <p className="form-error">{errors.guestMobile.message}</p>}
             </div>
-            <div className="flex items-end">
-              {guestName ? (
-                <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-sm text-emerald-800 w-full">
-                  ✓ <strong>{guestName}</strong>
-                </div>
-              ) : (
-                <div className="p-3 bg-gray-50 border rounded-xl text-sm text-muted-foreground w-full">
-                  New guest (will be registered)
-                </div>
+
+            <div>
+              <label className="form-label">Guest Name {foundGuest ? "(Matched)" : "(For New Walk-in)"}</label>
+              <input
+                {...register("guestName")}
+                type="text"
+                placeholder="Enter full name"
+                className="form-input"
+              />
+              {foundGuest && (
+                <p className="text-xs text-emerald-700 mt-1">✓ Returning guest matched automatically</p>
               )}
             </div>
+
             <div>
               <label className="form-label">Booking Source *</label>
               <select {...register("source")} className="form-input">
@@ -175,7 +187,6 @@ export default function NewReservationPage() {
               <input
                 {...register("checkInDate")}
                 type="date"
-                min={format(new Date(), "yyyy-MM-dd")}
                 className="form-input"
               />
               {errors.checkInDate && <p className="form-error">{errors.checkInDate.message}</p>}
@@ -201,10 +212,10 @@ export default function NewReservationPage() {
           <div>
             <label className="form-label flex items-center gap-2"><BedDouble size={14}/> Room *</label>
             <select {...register("roomId")} className="form-input">
-              <option value="">Select available room…</option>
-              {AVAILABLE_ROOMS.map(r => (
+              <option value="">Select room…</option>
+              {rooms.map((r) => (
                 <option key={r.id} value={r.id}>
-                  Room {r.number} · {r.type} · ₹{r.rate.toLocaleString("en-IN")}/night
+                  Room {r.number} · {r.roomType.name} · ₹{Number(r.roomType.baseRate).toLocaleString("en-IN")}/night ({r.status})
                 </option>
               ))}
             </select>
@@ -222,7 +233,7 @@ export default function NewReservationPage() {
                 <span>₹{estimatedTotal.toLocaleString("en-IN")}</span>
               </div>
               <div className="flex justify-between text-gold-300 text-xs">
-                <span>GST (12% approx.)</span>
+                <span>GST ({gstPercent}%)</span>
                 <span>₹{gstAmount.toLocaleString("en-IN")}</span>
               </div>
               <div className="border-t border-navy-500 pt-2 flex justify-between font-bold">
@@ -265,5 +276,13 @@ export default function NewReservationPage() {
         </div>
       </form>
     </div>
+  );
+}
+
+export default function NewReservationPage() {
+  return (
+    <Suspense fallback={<div className="py-12 text-center text-muted-foreground">Loading booking form…</div>}>
+      <NewReservationForm />
+    </Suspense>
   );
 }

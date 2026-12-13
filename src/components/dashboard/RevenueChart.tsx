@@ -10,19 +10,17 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-// Placeholder data – replace with real API data
-const data = Array.from({ length: 30 }, (_, i) => ({
-  day: `Nov ${i + 1}`,
-  revenue: Math.floor(Math.random() * 25000) + 5000,
-}));
+interface Props {
+  data: { day: string; revenue: number }[];
+}
 
-export default function RevenueChart() {
+export default function RevenueChart({ data }: Props) {
   return (
     <div className="bg-white rounded-2xl border shadow-sm p-5">
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="font-semibold text-navy-700 text-sm">Revenue (Last 30 Days)</h3>
-          <p className="text-xs text-muted-foreground">Daily collection including GST</p>
+          <p className="text-xs text-muted-foreground">Daily invoiced total including GST</p>
         </div>
       </div>
       <ResponsiveContainer width="100%" height={200}>
@@ -35,8 +33,12 @@ export default function RevenueChart() {
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
           <XAxis dataKey="day" tick={{ fontSize: 10 }} tickLine={false} />
-          <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
+          <YAxis
+            tick={{ fontSize: 10 }}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
+          />
           <Tooltip
             formatter={(v: number) => [`₹${v.toLocaleString("en-IN")}`, "Revenue"]}
             contentStyle={{ fontSize: 12, borderRadius: 8 }}
