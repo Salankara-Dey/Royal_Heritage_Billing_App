@@ -1,8 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  compress: true,
+  poweredByHeader: false,
   experimental: {
-    // Server Actions are stable in Next 15
+    optimizePackageImports: ["lucide-react", "date-fns", "recharts"],
   },
   images: {
     // Allow serving optimised images from local and S3

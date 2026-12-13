@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileText, Download, Plus, IndianRupee, Printer, X } from "lucide-react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
 import InvoicePDF from "@/components/billing/InvoicePDF";
 
 const TABS = [
@@ -118,7 +117,8 @@ function BillingContent() {
     load();
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import("xlsx");
     const data = invoices.map((i) => ({
       "Invoice No": i.invoiceNumber,
       Date: new Date(i.invoiceDate).toLocaleDateString("en-IN"),

@@ -2,16 +2,25 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { RefreshCw, CalendarPlus, UserPlus } from "lucide-react";
 import KpiCards from "@/components/dashboard/KpiCards";
 import FloorMap, { FloorMapRoom } from "@/components/rooms/FloorMap";
-import RevenueChart from "@/components/dashboard/RevenueChart";
-import OccupancyChart from "@/components/dashboard/OccupancyChart";
 import RecentActivity from "@/components/dashboard/RecentActivity";
 import PendingPayments from "@/components/dashboard/PendingPayments";
 import HousekeepingSummary from "@/components/dashboard/HousekeepingSummary";
 import LowStockAlerts from "@/components/dashboard/LowStockAlerts";
 import type { DashboardKpis } from "@/types";
+
+const RevenueChart = dynamic(() => import("@/components/dashboard/RevenueChart"), {
+  ssr: false,
+  loading: () => <div className="bg-white rounded-2xl border shadow-sm p-5 h-[274px] animate-pulse" />,
+});
+
+const OccupancyChart = dynamic(() => import("@/components/dashboard/OccupancyChart"), {
+  ssr: false,
+  loading: () => <div className="bg-white rounded-2xl border shadow-sm p-5 h-[274px] animate-pulse" />,
+});
 
 interface DashboardResponse {
   kpis: DashboardKpis & { cleaningRooms?: number; readyRooms?: number };

@@ -4,8 +4,6 @@ import { useState } from "react";
 import { FileDown, Eye, Loader2, X } from "lucide-react";
 import { format, startOfWeek, startOfMonth, startOfQuarter } from "date-fns";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
-import { jsPDF } from "jspdf";
 
 const REPORTS = [
   { id: "daily-occupancy",     title: "Daily Occupancy Report", desc: "Room-wise occupancy for any date range", icon: "🏨" },
@@ -56,7 +54,7 @@ export default function ReportsPage() {
   const handleExcel = async (r: (typeof REPORTS)[0]) => {
     setBusyId(r.id);
     try {
-      const data = await fetchReport(r.id);
+      const [data, XLSX] = await Promise.all([fetchReport(r.id), import("xlsx")]);
       const flatRecords = (data.records ?? []).map((rec: any) => ({
         ...rec,
         guest: rec.guest?.name ?? rec.guestName ?? undefined,
@@ -78,7 +76,7 @@ export default function ReportsPage() {
   const handlePdf = async (r: (typeof REPORTS)[0]) => {
     setBusyId(r.id);
     try {
-      const data = await fetchReport(r.id);
+      const [data, { jsPDF }] = await Promise.all([fetchReport(r.id), import("jspdf")]);
       const doc = new jsPDF();
       doc.setFontSize(16);
       doc.text("THE ROYAL HERITAGE - BHUBANESWAR", 14, 18);

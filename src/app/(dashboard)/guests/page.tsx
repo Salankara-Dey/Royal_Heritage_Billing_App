@@ -22,8 +22,11 @@ function GuestsListContent() {
   }, [q]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    const t = setTimeout(() => {
+      load();
+    }, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [load, q]);
 
   return (
     <div className="space-y-5 animate-fade-in">

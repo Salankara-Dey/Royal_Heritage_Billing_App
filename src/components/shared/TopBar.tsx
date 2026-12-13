@@ -28,14 +28,14 @@ export default function TopBar({ user }: TopBarProps) {
   });
 
   useEffect(() => {
-    fetch("/api/dashboard")
+    fetch("/api/alerts")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.kpis) {
+        if (d) {
           setAlerts({
-            dirtyRooms: d.kpis.dirtyRooms ?? 0,
-            lowStockItems: d.kpis.lowStockItems ?? 0,
-            pendingInvoices: d.pendingPaymentsList?.length ?? 0,
+            dirtyRooms: d.dirtyRooms ?? 0,
+            lowStockItems: d.lowStockItems ?? 0,
+            pendingInvoices: d.pendingInvoices ?? 0,
           });
         }
       })

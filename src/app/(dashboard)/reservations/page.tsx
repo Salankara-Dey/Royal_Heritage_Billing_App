@@ -50,8 +50,11 @@ function ReservationsListContent() {
   }, [tab, q]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    const t = setTimeout(() => {
+      load();
+    }, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [load, q]);
 
   useEffect(() => {
     fetch("/api/services")
