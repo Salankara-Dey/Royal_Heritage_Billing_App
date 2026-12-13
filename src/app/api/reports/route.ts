@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
+import { decryptText } from "@/lib/security/crypto";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -142,7 +143,14 @@ export async function GET(req: NextRequest) {
         from,
         to,
         summary: { totalEntries: reservations.length },
-        records: reservations,
+        records: reservations.map((r) => ({
+          ...r,
+          guest: {
+            ...r.guest,
+            passportNumber: decryptText(r.guest.passportNumber),
+            visaNumber: decryptText(r.guest.visaNumber),
+          },
+        })),
       });
     }
 

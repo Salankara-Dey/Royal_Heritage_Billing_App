@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { generateTotpSecret, generateTotpQrDataUrl, verifyTotpCode } from "@/lib/auth/totp";
+import { encryptText, decryptText } from "@/lib/security/crypto";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
       ? prisma.user.findMany({
           where: { deletedAt: null },
           select: {
-            id: true, name: true, email: true, role: true,
+            id: true, username: true, name: true, email: true, role: true,
             isActive: true, mfaEnabled: true, lastLoginAt: true, createdAt: true,
           },
           orderBy: { createdAt: "asc" },
@@ -121,11 +122,11 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (section === "SETUP_TOTP") {
-    const { secret, uri } = generateTotpSecret(session.user.email);
+    const { secret, uri } = generateTotpSecret(session.user.username || session.user.email);
     const qrDataUrl = await generateTotpQrDataUrl(uri);
     await prisma.user.update({
       where: { id: session.user.id },
-      data: { mfaSecret: secret },
+      data: { mfaSecret: encryptText(secret) },
     });
     return NextResponse.json({ secret, qrDataUrl });
   }
@@ -136,7 +137,8 @@ export async function PATCH(req: NextRequest) {
     if (!user?.mfaSecret) {
       return NextResponse.json({ message: "Initiate 2FA setup first" }, { status: 400 });
     }
-    if (!verifyTotpCode(user.mfaSecret, String(code ?? ""))) {
+    const plainSecret = decryptText(user.mfaSecret) ?? "";
+    if (!verifyTotpCode(plainSecret, String(code ?? ""))) {
       return NextResponse.json({ message: "Invalid 6-digit authenticator code" }, { status: 400 });
     }
     await prisma.user.update({
@@ -228,24 +230,34 @@ export async function PATCH(req: NextRequest) {
     if (session.user.role !== "ADMIN") {
       return NextResponse.json({ message: "Only Admin can create staff users" }, { status: 403 });
     }
-    const { name, email, password, role } = body;
+    const { username, name, email, password, role } = body;
     if (!name || !email || !password || String(password).length < 8) {
       return NextResponse.json({ message: "Name, email and password (8+ chars) required" }, { status: 400 });
     }
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const cleanUsername = username ? String(username).trim().toLowerCase() : null;
+    const cleanEmail = String(email).trim().toLowerCase();
+    const existing = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: cleanEmail },
+          ...(cleanUsername ? [{ username: cleanUsername }] : []),
+        ],
+      },
+    });
     if (existing) {
-      return NextResponse.json({ message: "Email already exists" }, { status: 409 });
+      return NextResponse.json({ message: "Email or username already exists" }, { status: 409 });
     }
     const passwordHash = await bcrypt.hash(password, 12);
     const created = await prisma.user.create({
       data: {
+        username: cleanUsername,
         name,
-        email,
+        email: cleanEmail,
         passwordHash,
         role: role ?? "FRONT_DESK",
         mustChangePassword: true,
       },
-      select: { id: true, name: true, email: true, role: true, isActive: true, mfaEnabled: true },
+      select: { id: true, username: true, name: true, email: true, role: true, isActive: true, mfaEnabled: true },
     });
     await prisma.auditLog.create({
       data: {

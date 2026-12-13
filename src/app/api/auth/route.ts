@@ -1,5 +1,5 @@
 // API route: POST /api/auth (login) and DELETE /api/auth (logout)
-// Handles credential validation, rate limiting, account lockout, DB sessions and real TOTP MFA
+// Handles username/email validation, bcrypt verification, account lockout, DB sessions, and AES-GCM encrypted TOTP MFA
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { LoginSchema } from "@/lib/validators/schemas";
 import { prisma } from "@/lib/db/prisma";
 import { createSession, revokeCurrentSession, Role } from "@/lib/auth/session";
 import { verifyTotpCode } from "@/lib/auth/totp";
+import { decryptText } from "@/lib/security/crypto";
 
 const MAX_ATTEMPTS = parseInt(process.env.LOGIN_MAX_ATTEMPTS ?? "5");
 const LOCKOUT_MS   = parseInt(process.env.LOGIN_LOCKOUT_MINUTES ?? "15") * 60_000;
@@ -20,17 +21,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: "Invalid request payload" }, { status: 400 });
   }
 
+  const identifier = (body.username || body.email || "").trim().toLowerCase();
+  if (!identifier) {
+    return NextResponse.json({ message: "Username is required" }, { status: 400 });
+  }
+
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     req.headers.get("x-real-ip") ??
     "127.0.0.1";
   const userAgent = req.headers.get("user-agent") ?? undefined;
 
-  const user = await prisma.user.findUnique({ where: { email: body.email } });
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { username: identifier },
+        { email: identifier },
+      ],
+    },
+  });
 
   if (!user || !user.isActive || user.deletedAt) {
     await new Promise((r) => setTimeout(r, 300));
-    return NextResponse.json({ message: "Invalid email or password" }, { status: 401 });
+    return NextResponse.json({ message: "Invalid username or password" }, { status: 401 });
   }
 
   if (user.lockedUntil && user.lockedUntil > new Date()) {
@@ -66,17 +79,18 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json(
-      { message: isLocked ? "Maximum attempts exceeded. Account is locked for 15 minutes." : "Invalid email or password" },
+      { message: isLocked ? "Maximum attempts exceeded. Account is locked for 15 minutes." : "Invalid username or password" },
       { status: 401 }
     );
   }
 
-  // Real TOTP MFA check
+  // Real TOTP MFA check (decrypt AES-256-GCM secret from DB)
   if (user.mfaEnabled && user.mfaSecret) {
     if (!body.totpCode) {
       return NextResponse.json({ requireTotp: true }, { status: 200 });
     }
-    const totpValid = verifyTotpCode(user.mfaSecret, body.totpCode);
+    const decryptedSecret = decryptText(user.mfaSecret) ?? "";
+    const totpValid = verifyTotpCode(decryptedSecret, body.totpCode);
     if (!totpValid) {
       await prisma.auditLog.create({
         data: {
@@ -103,6 +117,7 @@ export async function POST(req: NextRequest) {
   const session = await createSession(
     {
       id: user.id,
+      username: user.username,
       name: user.name,
       email: user.email,
       role: user.role as Role,
@@ -125,6 +140,7 @@ export async function POST(req: NextRequest) {
     ok: true,
     user: {
       id: user.id,
+      username: user.username,
       name: user.name,
       email: user.email,
       role: user.role,

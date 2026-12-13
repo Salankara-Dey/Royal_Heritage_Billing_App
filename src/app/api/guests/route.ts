@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { GuestSchema } from "@/lib/validators/schemas";
+import { encryptText } from "@/lib/security/crypto";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -77,6 +78,11 @@ export async function POST(req: NextRequest) {
   if (body.idType === "AADHAAR" && body.idNumberMasked && body.idNumberMasked.length > 4) {
     body.idNumberMasked = `XXXX-XXXX-${body.idNumberMasked.replace(/\D/g, "").slice(-4)}`;
   }
+
+  // AES-256-GCM encrypt sensitive Form C / identity fields at rest
+  if (body.passportNumber) body.passportNumber = encryptText(body.passportNumber);
+  if (body.visaNumber) body.visaNumber = encryptText(body.visaNumber);
+  if (body.idDocumentKey) body.idDocumentKey = encryptText(body.idDocumentKey);
 
   if (body.consentGiven) {
     body.consentAt = new Date();

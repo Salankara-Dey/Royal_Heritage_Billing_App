@@ -117,21 +117,29 @@ async function main() {
   console.log("✅ Service items seeded");
 
   // ── Admin user ────────────────────────────────────────────────────────────
-  const hash = await bcrypt.hash("ChangeMe@2026!", 12);
+  const hash = await bcrypt.hash("TRH@2026", 12);
 
   await prisma.user.upsert({
     where: { email: "admin@royalheritage.com" },
-    update: {},
+    update: {
+      username:           "admin",
+      passwordHash:       hash,
+      role:               "ADMIN",
+      isActive:           true,
+      failedLoginCount:   0,
+      lockedUntil:        null,
+      mustChangePassword: false,
+    },
     create: {
+      username:           "admin",
       name:               "Admin",
       email:              "admin@royalheritage.com",
       passwordHash:       hash,
       role:               "ADMIN",
-      mustChangePassword: true,
+      mustChangePassword: false,
     },
   });
-  console.log("✅ Admin user seeded (admin@royalheritage.com / ChangeMe@2026!)");
-  console.log("   ⚠️  Change the admin password immediately after first login!");
+  console.log("✅ Admin user seeded (username: admin / password: TRH@2026)");
 
   // ── Hotel settings ────────────────────────────────────────────────────────
   const settings = [

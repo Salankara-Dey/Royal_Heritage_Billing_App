@@ -5,13 +5,14 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Eye, EyeOff, Loader2, Shield } from "lucide-react";
 import Image from "next/image";
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 const loginSchema = z.object({
-  email:    z.string().email("Invalid email address"),
+  username: z.string().trim().min(1, "Username is required"),
   password: z.string().min(1, "Password is required"),
   totpCode: z.string().optional(),
 });
@@ -82,20 +83,20 @@ export default function LoginPage() {
           <h2 className="text-navy-700 font-semibold text-lg mb-6">Staff Sign In</h2>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-            {/* Email */}
+            {/* Username */}
             <div>
               <label className="block text-sm font-medium text-navy-700 mb-1">
-                Email
+                Username or Email
               </label>
               <input
-                {...register("email")}
-                type="email"
-                autoComplete="email"
+                {...register("username")}
+                type="text"
+                autoComplete="username"
                 className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-500"
-                placeholder="staff@royalheritage.com"
+                placeholder="admin"
               />
-              {errors.email && (
-                <p className="text-red-500 text-xs mt-1">{errors.email.message}</p>
+              {errors.username && (
+                <p className="text-red-500 text-xs mt-1">{errors.username.message}</p>
               )}
             </div>
 
@@ -155,9 +156,9 @@ export default function LoginPage() {
           </form>
 
           <div className="mt-4 text-center">
-            <a href="/forgot-password" className="text-xs text-navy-500 hover:underline">
+            <Link href="/forgot-password" className="text-xs text-navy-500 hover:underline">
               Forgot password?
-            </a>
+            </Link>
           </div>
         </div>
 

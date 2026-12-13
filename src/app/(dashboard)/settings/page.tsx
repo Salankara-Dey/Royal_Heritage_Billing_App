@@ -35,6 +35,7 @@ function SettingsContent() {
   const [totpCode, setTotpCode] = useState("");
 
   // New staff state
+  const [staffUsername, setStaffUsername] = useState("");
   const [staffName, setStaffName] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
@@ -157,6 +158,7 @@ function SettingsContent() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         section: "CREATE_STAFF",
+        username: staffUsername || undefined,
         name: staffName,
         email: staffEmail,
         password: staffPassword,
@@ -166,6 +168,7 @@ function SettingsContent() {
     const j = await res.json();
     if (!res.ok) { toast.error(j.message ?? "Could not create staff account"); return; }
     toast.success(`Staff account created for ${staffName}`);
+    setStaffUsername("");
     setStaffName("");
     setStaffEmail("");
     setStaffPassword("");
@@ -397,6 +400,7 @@ function SettingsContent() {
               <table className="w-full text-sm border rounded-xl overflow-hidden">
                 <thead className="bg-navy-700 text-gold-100 text-xs uppercase">
                   <tr>
+                    <th className="px-4 py-2.5 text-left">Username</th>
                     <th className="px-4 py-2.5 text-left">Name</th>
                     <th className="px-4 py-2.5 text-left">Email</th>
                     <th className="px-4 py-2.5 text-left">Role</th>
@@ -408,6 +412,7 @@ function SettingsContent() {
                 <tbody>
                   {(data?.staff ?? []).map((u: any) => (
                     <tr key={u.id} className="border-b">
+                      <td className="px-4 py-2.5 font-mono text-xs">{u.username ?? "—"}</td>
                       <td className="px-4 py-2.5 font-medium">{u.name}</td>
                       <td className="px-4 py-2.5 text-xs">{u.email}</td>
                       <td className="px-4 py-2.5 text-xs">{u.role}</td>
@@ -432,6 +437,7 @@ function SettingsContent() {
                   <h3 className="sm:col-span-2 font-medium text-navy-700 flex items-center gap-1.5 text-sm">
                     <UserPlus size={14} /> Add Staff User
                   </h3>
+                  <input value={staffUsername} onChange={(e) => setStaffUsername(e.target.value)} placeholder="Username (e.g. frontdesk1)" className="form-input" />
                   <input required value={staffName} onChange={(e) => setStaffName(e.target.value)} placeholder="Full Name" className="form-input" />
                   <input required type="email" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} placeholder="Email" className="form-input" />
                   <input required type="password" minLength={8} value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} placeholder="Initial Password (8+ chars)" className="form-input" />

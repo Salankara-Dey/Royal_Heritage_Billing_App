@@ -5,9 +5,13 @@ import { z } from "zod";
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
 export const LoginSchema = z.object({
-  email:    z.string().email(),
-  password: z.string().min(1),
+  username: z.string().trim().min(1).optional(),
+  email:    z.string().trim().min(1).optional(),
+  password: z.string().min(1, "Password is required"),
   totpCode: z.string().length(6).optional(),
+}).refine((d) => Boolean(d.username || d.email), {
+  message: "Username or email is required",
+  path: ["username"],
 });
 
 // ─── Guest ───────────────────────────────────────────────────────────────────

@@ -3,11 +3,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
+import { getJwtSecretBytes } from "@/lib/auth/secret";
 
 const PUBLIC_PATHS = ["/login", "/forgot-password", "/api/auth", "/api/health"];
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.AUTH_SECRET || "royal_heritage_secret_key_change_in_production_min_32_chars"
-);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -26,7 +24,7 @@ export async function middleware(request: NextRequest) {
 
   // Verify cryptographically at the Edge
   try {
-    await jwtVerify(sessionCookie.value, SECRET_KEY);
+    await jwtVerify(sessionCookie.value, getJwtSecretBytes());
   } catch {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("from", pathname);

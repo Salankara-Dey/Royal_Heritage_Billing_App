@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { GuestSchema } from "@/lib/validators/schemas";
+import { encryptText, decryptText } from "@/lib/security/crypto";
 
 export async function GET(
   _req: NextRequest,
@@ -31,7 +32,12 @@ export async function GET(
     return NextResponse.json({ message: "Guest not found" }, { status: 404 });
   }
 
-  return NextResponse.json(guest);
+  return NextResponse.json({
+    ...guest,
+    passportNumber: decryptText(guest.passportNumber),
+    visaNumber: decryptText(guest.visaNumber),
+    idDocumentKey: decryptText(guest.idDocumentKey),
+  });
 }
 
 export async function PATCH(
@@ -55,6 +61,8 @@ export async function PATCH(
   if (body.idType === "AADHAAR" && body.idNumberMasked && body.idNumberMasked.length > 4) {
     body.idNumberMasked = `XXXX-XXXX-${body.idNumberMasked.replace(/\D/g, "").slice(-4)}`;
   }
+  if (body.passportNumber) body.passportNumber = encryptText(body.passportNumber);
+  if (body.visaNumber) body.visaNumber = encryptText(body.visaNumber);
   if (body.consentGiven) {
     body.consentAt = new Date();
   }
