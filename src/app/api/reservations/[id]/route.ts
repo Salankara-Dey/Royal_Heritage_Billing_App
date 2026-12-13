@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { ChargeSchema } from "@/lib/validators/schemas";
+import { computeReservationFolio } from "@/lib/utils/folio";
 
 export async function GET(
   _req: NextRequest,
@@ -16,13 +17,16 @@ export async function GET(
     include: {
       guest: true,
       room: { include: { roomType: true } },
-      charges: true,
-      invoice: { include: { lineItems: true, payments: true } },
+      charges: { orderBy: { chargedAt: "asc" } },
+      invoice: { include: { lineItems: { orderBy: { slNo: "asc" } }, payments: true } },
     },
   });
 
   if (!reservation) return NextResponse.json({ message: "Reservation not found" }, { status: 404 });
-  return NextResponse.json(reservation);
+  return NextResponse.json({
+    ...reservation,
+    folio: computeReservationFolio(reservation),
+  });
 }
 
 export async function PATCH(
@@ -49,6 +53,16 @@ export async function PATCH(
     if (!["CONFIRMED", "PENDING"].includes(reservation.status)) {
       return NextResponse.json({ message: "Cannot check in from current status" }, { status: 400 });
     }
+    if (reservation.room.cleanlinessStatus === "DIRTY") {
+      // Allow override if explicitly passed, otherwise warn
+      if (!body.allowDirtyOverride) {
+        return NextResponse.json(
+          { message: `Room ${reservation.room.number} is marked Dirty. Inspect/clean first or confirm override.` },
+          { status: 409 }
+        );
+      }
+    }
+
     const updated = await prisma.reservation.update({
       where: { id },
       data: { status: "CHECKED_IN", actualCheckIn: new Date() },
@@ -88,7 +102,7 @@ export async function PATCH(
     });
     await prisma.room.update({
       where: { id: reservation.roomId },
-      data: { status: "DIRTY" },
+      data: { status: "AVAILABLE", cleanlinessStatus: "DIRTY" },
     });
     await prisma.housekeepingTask.create({
       data: {
@@ -101,8 +115,8 @@ export async function PATCH(
     await prisma.roomStatusLog.create({
       data: {
         roomId: reservation.roomId,
-        fromStatus: reservation.room.status,
-        toStatus: "DIRTY",
+        fromStatus: `${reservation.room.status}/${reservation.room.cleanlinessStatus}`,
+        toStatus: "AVAILABLE/DIRTY",
         reason: `Check-out ${reservation.bookingRef}`,
         changedBy: session.user.id,
       },
@@ -116,6 +130,86 @@ export async function PATCH(
         meta: JSON.stringify({ bookingRef: reservation.bookingRef, room: reservation.room.number }),
       },
     });
+    return NextResponse.json(updated);
+  }
+
+  if (action === "REASSIGN_ROOM") {
+    const newRoomId = String(body.roomId ?? "");
+    if (!newRoomId) {
+      return NextResponse.json({ message: "Target roomId required" }, { status: 400 });
+    }
+    if (newRoomId === reservation.roomId) {
+      return NextResponse.json(reservation);
+    }
+
+    const targetRoom = await prisma.room.findUnique({
+      where: { id: newRoomId },
+      include: { roomType: true },
+    });
+    if (!targetRoom) return NextResponse.json({ message: "Target room not found" }, { status: 404 });
+    if (["MAINTENANCE", "OUT_OF_ORDER"].includes(targetRoom.status)) {
+      return NextResponse.json({ message: `Room ${targetRoom.number} is out of service` }, { status: 409 });
+    }
+
+    const conflict = await prisma.reservation.findFirst({
+      where: {
+        id: { not: id },
+        roomId: targetRoom.id,
+        status: { in: ["CONFIRMED", "CHECKED_IN"] },
+        AND: [
+          { checkInDate: { lt: reservation.checkOutDate } },
+          { checkOutDate: { gt: reservation.checkInDate } },
+        ],
+      },
+    });
+    if (conflict) {
+      return NextResponse.json(
+        { message: `Room ${targetRoom.number} has an overlapping booking (${conflict.bookingRef})` },
+        { status: 409 }
+      );
+    }
+
+    const updated = await prisma.reservation.update({
+      where: { id },
+      data: {
+        roomId: targetRoom.id,
+        ...(body.updateRate ? { ratePerNight: targetRoom.roomType.baseRate } : {}),
+      },
+      include: { room: { include: { roomType: true } } },
+    });
+
+    if (reservation.status === "CHECKED_IN") {
+      await prisma.room.update({
+        where: { id: reservation.roomId },
+        data: { status: "AVAILABLE", cleanlinessStatus: "DIRTY" },
+      });
+      await prisma.room.update({
+        where: { id: targetRoom.id },
+        data: { status: "OCCUPIED" },
+      });
+    } else if (reservation.status === "CONFIRMED") {
+      if (reservation.room.status === "RESERVED") {
+        await prisma.room.update({ where: { id: reservation.roomId }, data: { status: "AVAILABLE" } });
+      }
+      if (targetRoom.status === "AVAILABLE") {
+        await prisma.room.update({ where: { id: targetRoom.id }, data: { status: "RESERVED" } });
+      }
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        userId: session.user.id,
+        action: "ROOM_REASSIGNED",
+        entity: "Reservation",
+        entityId: id,
+        meta: JSON.stringify({
+          bookingRef: reservation.bookingRef,
+          fromRoom: reservation.room.number,
+          toRoom: targetRoom.number,
+        }),
+      },
+    });
+
     return NextResponse.json(updated);
   }
 

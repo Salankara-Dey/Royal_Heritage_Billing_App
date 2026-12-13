@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { ReservationSchema } from "@/lib/validators/schemas";
+import { computeReservationFolio } from "@/lib/utils/folio";
 
 function generateBookingRef(seq: number): string {
   return `RH${String(1132 + seq).padStart(4, "0")}`;
@@ -50,16 +51,36 @@ export async function GET(req: NextRequest) {
         : {}),
     },
     include: {
-      guest: { select: { id: true, name: true, mobile: true } },
-      room:  { include: { roomType: true } },
+      guest: {
+        select: {
+          id: true,
+          name: true,
+          mobile: true,
+          email: true,
+          idType: true,
+          idNumberMasked: true,
+          consentGiven: true,
+        },
+      },
+      room:    { include: { roomType: true } },
       charges: true,
-      invoice: { select: { id: true, invoiceNumber: true, grandTotal: true, paymentStatus: true } },
+      invoice: {
+        include: {
+          lineItems: { orderBy: { slNo: "asc" } },
+          payments: true,
+        },
+      },
     },
-    orderBy: { createdAt: "desc" },
-    take: 200,
+    orderBy: { checkInDate: "asc" },
+    take: 300,
   });
 
-  return NextResponse.json(reservations);
+  return NextResponse.json(
+    reservations.map((r) => ({
+      ...r,
+      folio: computeReservationFolio(r),
+    }))
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -80,17 +101,15 @@ export async function POST(req: NextRequest) {
   const checkOut = new Date(body.checkOutDate);
   const nights   = Math.max(1, Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24)));
 
-  // Accept either room id or room number (e.g. "205")
   const room = await prisma.room.findFirst({
     where: { OR: [{ id: body.roomId }, { number: body.roomId }] },
     include: { roomType: true },
   });
   if (!room) return NextResponse.json({ message: "Room not found" }, { status: 404 });
   if (room.status === "MAINTENANCE" || room.status === "OUT_OF_ORDER") {
-    return NextResponse.json({ message: `Room ${room.number} is currently under maintenance` }, { status: 409 });
+    return NextResponse.json({ message: `Room ${room.number} is currently out of service (${room.status})` }, { status: 409 });
   }
 
-  // Double-booking guard
   const conflict = await prisma.reservation.findFirst({
     where: {
       roomId: room.id,
@@ -108,7 +127,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Resolve or auto-create guest by mobile
   let guest = await prisma.guest.findFirst({ where: { mobile: body.guestMobile, isActive: true } });
   if (!guest) {
     guest = await prisma.guest.create({
@@ -122,7 +140,6 @@ export async function POST(req: NextRequest) {
 
   const count = await prisma.reservation.count();
   let bookingRef = generateBookingRef(count + 1);
-  // Ensure uniqueness
   while (await prisma.reservation.findUnique({ where: { bookingRef } })) {
     bookingRef = generateBookingRef(count + Math.floor(Math.random() * 900) + 2);
   }
@@ -145,7 +162,12 @@ export async function POST(req: NextRequest) {
       notes:         body.notes,
       createdById:   session.user.id,
     },
-    include: { guest: true, room: { include: { roomType: true } } },
+    include: {
+      guest: true,
+      room: { include: { roomType: true } },
+      charges: true,
+      invoice: { include: { payments: true } },
+    },
   });
 
   if (room.status === "AVAILABLE") {
@@ -161,9 +183,12 @@ export async function POST(req: NextRequest) {
       action:   "CREATE",
       entity:   "Reservation",
       entityId: reservation.id,
-      meta:     JSON.stringify({ bookingRef, roomNumber: room.number, guestId: guest.id }),
+      meta:     JSON.stringify({ bookingRef, roomNumber: room.number, guestId: guest.id, source: body.source }),
     },
   });
 
-  return NextResponse.json(reservation, { status: 201 });
+  return NextResponse.json(
+    { ...reservation, folio: computeReservationFolio(reservation) },
+    { status: 201 }
+  );
 }

@@ -23,7 +23,14 @@ export async function GET(req: NextRequest) {
     }),
     prisma.room.findMany({
       where: { isActive: true },
-      include: { roomType: true },
+      include: {
+        roomType: true,
+        reservations: {
+          where: { status: "CHECKED_IN" },
+          include: { guest: { select: { name: true } } },
+          take: 1,
+        },
+      },
       orderBy: [{ floor: "asc" }, { number: "asc" }],
     }),
     prisma.maintenanceLog.findMany({
@@ -64,13 +71,13 @@ export async function POST(req: NextRequest) {
 
     if (markRoomMaintenance) {
       const prev = await prisma.room.findUnique({ where: { id: roomId } });
-      await prisma.room.update({ where: { id: roomId }, data: { status: "MAINTENANCE" } });
+      await prisma.room.update({ where: { id: roomId }, data: { status: "OUT_OF_ORDER" } });
       if (prev) {
         await prisma.roomStatusLog.create({
           data: {
             roomId,
             fromStatus: prev.status,
-            toStatus: "MAINTENANCE",
+            toStatus: "OUT_OF_ORDER",
             reason: issue,
             changedBy: session.user.id,
           },
@@ -131,7 +138,7 @@ export async function PATCH(req: NextRequest) {
     if (body.markRoomAvailable) {
       await prisma.room.update({
         where: { id: log.roomId },
-        data: { status: "AVAILABLE" },
+        data: { status: "AVAILABLE", cleanlinessStatus: "CLEAN" },
       });
     }
 
@@ -147,43 +154,58 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json(log);
   }
 
-  const { roomId, status } = body;
-  if (!roomId || !["AVAILABLE", "DIRTY", "CLEANING", "MAINTENANCE"].includes(status)) {
-    return NextResponse.json({ message: "Valid roomId and housekeeping status required" }, { status: 400 });
-  }
-
+  const { roomId, cleanlinessStatus, status } = body;
   const room = await prisma.room.findUnique({ where: { id: roomId } });
   if (!room) return NextResponse.json({ message: "Room not found" }, { status: 404 });
 
+  if (cleanlinessStatus && !["CLEAN", "DIRTY", "CLEANING", "INSPECTED"].includes(cleanlinessStatus)) {
+    return NextResponse.json({ message: "Invalid cleanlinessStatus" }, { status: 400 });
+  }
+  if (status && !["AVAILABLE", "OCCUPIED", "RESERVED", "MAINTENANCE", "OUT_OF_ORDER"].includes(status)) {
+    return NextResponse.json({ message: "Invalid occupancy status" }, { status: 400 });
+  }
+
+  const nextClean = cleanlinessStatus ?? room.cleanlinessStatus;
+  const nextOcc = status ?? room.status;
+
   const updatedRoom = await prisma.room.update({
     where: { id: roomId },
-    data: { status },
+    data: {
+      cleanlinessStatus: nextClean,
+      status: nextOcc,
+    },
   });
 
   await prisma.roomStatusLog.create({
     data: {
       roomId,
-      fromStatus: room.status,
-      toStatus: status,
-      reason: "Housekeeping update",
+      fromStatus: `${room.status}/${room.cleanlinessStatus}`,
+      toStatus: `${nextOcc}/${nextClean}`,
+      reason: "Housekeeping board update",
       changedBy: session.user.id,
     },
   });
 
-  const taskStatus =
-    status === "AVAILABLE" ? "COMPLETED" : status === "CLEANING" ? "IN_PROGRESS" : "PENDING";
+  if (cleanlinessStatus) {
+    const taskStatus =
+      cleanlinessStatus === "INSPECTED" || cleanlinessStatus === "CLEAN"
+        ? "COMPLETED"
+        : cleanlinessStatus === "CLEANING"
+        ? "IN_PROGRESS"
+        : "PENDING";
 
-  await prisma.housekeepingTask.create({
-    data: {
-      roomId,
-      scheduledDate: new Date(),
-      status: taskStatus,
-      startedAt: status === "CLEANING" ? new Date() : null,
-      completedAt: status === "AVAILABLE" ? new Date() : null,
-      assignedToId: session.user.id,
-      notes: `Status set to ${status}`,
-    },
-  });
+    await prisma.housekeepingTask.create({
+      data: {
+        roomId,
+        scheduledDate: new Date(),
+        status: taskStatus,
+        startedAt: cleanlinessStatus === "CLEANING" ? new Date() : null,
+        completedAt: cleanlinessStatus === "CLEAN" || cleanlinessStatus === "INSPECTED" ? new Date() : null,
+        assignedToId: session.user.id,
+        notes: `Cleanliness set to ${cleanlinessStatus}`,
+      },
+    });
+  }
 
   return NextResponse.json(updatedRoom);
 }

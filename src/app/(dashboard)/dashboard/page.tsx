@@ -108,7 +108,7 @@ export default function DashboardPage() {
       </div>
 
       {/* KPI strip */}
-      <KpiCards kpis={kpis} />
+      <KpiCards kpis={kpis} loading={loading && !data} />
 
       {/* Floor map */}
       <section>

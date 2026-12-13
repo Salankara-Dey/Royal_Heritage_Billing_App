@@ -16,7 +16,7 @@ const ReservationFormSchema = z.object({
   checkInDate:   z.string().min(1, "Required"),
   checkOutDate:  z.string().min(1, "Required"),
   numGuests:     z.coerce.number().int().min(1).max(6),
-  source:        z.enum(["WALK_IN","PHONE","OTA","REFERRAL"]),
+  source:        z.enum(["DIRECT","WALK_IN","PHONE","BOOKING_COM","EXPEDIA","MAKEMYTRIP","OTA","REFERRAL"]),
   advanceAmount: z.coerce.number().min(0).default(0),
   notes:         z.string().optional(),
 }).refine((d) => d.checkOutDate > d.checkInDate, {
@@ -44,10 +44,10 @@ function NewReservationForm() {
   const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(ReservationFormSchema),
     defaultValues: {
-      source: "WALK_IN",
+      source: "DIRECT",
       numGuests: 1,
       advanceAmount: 0,
-      checkInDate: format(new Date(), "yyyy-MM-dd"),
+      checkInDate: searchParams.get("checkIn") ?? format(new Date(), "yyyy-MM-dd"),
       roomId: searchParams.get("room") ?? "",
     },
   });
@@ -163,11 +163,14 @@ function NewReservationForm() {
             </div>
 
             <div>
-              <label className="form-label">Booking Source *</label>
+              <label className="form-label">Booking Channel *</label>
               <select {...register("source")} className="form-input">
+                <option value="DIRECT">Direct Website / Front Desk</option>
                 <option value="WALK_IN">Walk-in</option>
-                <option value="PHONE">Phone</option>
-                <option value="OTA">OTA (MakeMyTrip / Booking.com)</option>
+                <option value="PHONE">Phone Inquiry</option>
+                <option value="BOOKING_COM">Booking.com</option>
+                <option value="EXPEDIA">Expedia</option>
+                <option value="MAKEMYTRIP">MakeMyTrip</option>
                 <option value="REFERRAL">Referral</option>
               </select>
             </div>

@@ -4,75 +4,90 @@ import type { DashboardKpis } from "@/types";
 
 interface Props {
   kpis: DashboardKpis;
+  loading?: boolean;
 }
 
-export default function KpiCards({ kpis }: Props) {
+export default function KpiCards({ kpis, loading = false }: Props) {
   const cards = [
     {
-      label: "Available Rooms",
-      value: String(kpis.availableRooms),
-      sub: "of 15 total",
-      color: "border-l-emerald-500",
-      vColor: "text-emerald-600",
+      label: "Occupancy Rate",
+      value: `${kpis.occupancyPercent}%`,
+      sub: `${kpis.occupiedRooms} / 15 occupied`,
+      accent: "border-t-blue-500",
+      vColor: "text-slate-900",
     },
     {
-      label: "Occupied",
-      value: String(kpis.occupiedRooms),
-      sub: `${kpis.occupancyPercent}% occupancy`,
-      color: "border-l-blue-500",
-      vColor: "text-blue-600",
+      label: "Available Now",
+      value: String(kpis.availableRooms),
+      sub: `${kpis.reservedRooms} reserved`,
+      accent: "border-t-emerald-500",
+      vColor: "text-emerald-700",
     },
     {
       label: "Arrivals Today",
       value: String(kpis.arrivalsToday),
-      sub: "expected",
-      color: "border-l-amber-500",
-      vColor: "text-amber-600",
+      sub: "expected check-ins",
+      accent: "border-t-amber-500",
+      vColor: "text-slate-900",
     },
     {
       label: "Departures Today",
       value: String(kpis.departuresToday),
-      sub: "expected",
-      color: "border-l-purple-500",
-      vColor: "text-purple-600",
+      sub: "expected check-outs",
+      accent: "border-t-violet-500",
+      vColor: "text-slate-900",
     },
     {
       label: "Revenue Today",
       value: `₹${kpis.revenueToday.toLocaleString("en-IN")}`,
       sub: "collected today",
-      color: "border-l-navy-500",
-      vColor: "text-navy-700",
+      accent: "border-t-navy-600",
+      vColor: "text-navy-800",
     },
     {
-      label: "Pending Payments",
+      label: "Pending Balance",
       value: `₹${kpis.pendingPayments.toLocaleString("en-IN")}`,
-      sub: "unsettled",
-      color: "border-l-red-500",
-      vColor: "text-red-600",
+      sub: "open folios",
+      accent: "border-t-rose-500",
+      vColor: "text-rose-700",
     },
     {
       label: "ADR",
       value: `₹${kpis.adr.toLocaleString("en-IN")}`,
       sub: "avg daily rate",
-      color: "border-l-gold-500",
-      vColor: "text-gold-600",
+      accent: "border-t-gold-500",
+      vColor: "text-slate-900",
     },
     {
       label: "RevPAR",
       value: `₹${kpis.revpar.toLocaleString("en-IN")}`,
       sub: "rev / avail. room",
-      color: "border-l-teal-500",
-      vColor: "text-teal-600",
+      accent: "border-t-teal-500",
+      vColor: "text-slate-900",
     },
   ];
+
+  if (loading) {
+    return (
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="kpi-card h-24 animate-pulse bg-white">
+            <div className="h-3 w-16 bg-slate-100 rounded" />
+            <div className="h-6 w-12 bg-slate-200 rounded mt-1" />
+            <div className="h-2.5 w-20 bg-slate-100 rounded mt-auto" />
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
       {cards.map((c) => (
-        <div key={c.label} className={`kpi-card border-l-4 ${c.color}`}>
-          <span className={`kpi-value text-xl ${c.vColor}`}>{c.value}</span>
-          <span className="kpi-label text-[10px]">{c.label}</span>
-          <span className="text-[10px] text-muted-foreground">{c.sub}</span>
+        <div key={c.label} className={`kpi-card border-t-2 ${c.accent}`}>
+          <span className="kpi-label">{c.label}</span>
+          <span className={`kpi-value text-xl tabular-nums ${c.vColor}`}>{c.value}</span>
+          <span className="text-[11px] text-slate-500 tabular-nums">{c.sub}</span>
         </div>
       ))}
     </div>

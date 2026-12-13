@@ -5,12 +5,14 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Download, Plus, IndianRupee, Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import InvoicePDF from "@/components/billing/InvoicePDF";
+import { DataTable, DataColumn } from "@/components/ui/DataTable";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 
 const TABS = [
-  { id: "ALL", label: "All Invoices" },
-  { id: "PAID", label: "Paid" },
-  { id: "PENDING", label: "Pending" },
-  { id: "PARTIAL", label: "Partial" },
+  { id: "ALL",          label: "All Invoices" },
+  { id: "PAID",         label: "Paid" },
+  { id: "PENDING",      label: "Pending" },
+  { id: "PARTIAL",      label: "Partial" },
   { id: "CREDIT_NOTES", label: "Credit Notes" },
 ];
 
@@ -157,21 +159,149 @@ function BillingContent() {
     setTimeout(() => { win.print(); }, 400);
   };
 
+  const invoiceColumns: DataColumn<any>[] = [
+    {
+      key: "invNo",
+      header: "Invoice No.",
+      render: (inv) => (
+        <span className="font-mono text-xs font-bold text-navy-700 tabular-nums">
+          {inv.invoiceNumber}
+        </span>
+      ),
+    },
+    {
+      key: "date",
+      header: "Date",
+      render: (inv) => (
+        <span className="text-xs tabular-nums text-slate-600">
+          {new Date(inv.invoiceDate).toLocaleDateString("en-IN")}
+        </span>
+      ),
+    },
+    {
+      key: "guest",
+      header: "Guest",
+      render: (inv) => (
+        <div>
+          <div className="font-semibold text-slate-900">{inv.guestName}</div>
+          <div className="text-xs text-slate-500 tabular-nums">{inv.guestMobile}</div>
+        </div>
+      ),
+    },
+    {
+      key: "room",
+      header: "Room / Stay",
+      render: (inv) => (
+        <span className="text-xs text-slate-700">
+          <strong className="tabular-nums">{inv.reservation?.room?.number ?? "—"}</strong> ·{" "}
+          {inv.reservation?.totalNights ?? "—"}N
+        </span>
+      ),
+    },
+    {
+      key: "taxable",
+      header: "Taxable (₹)",
+      align: "right",
+      render: (inv) => Number(inv.taxableAmount).toLocaleString("en-IN", { minimumFractionDigits: 2 }),
+    },
+    {
+      key: "gst",
+      header: "GST (₹)",
+      align: "right",
+      render: (inv) => Number(inv.totalGst).toLocaleString("en-IN", { minimumFractionDigits: 2 }),
+    },
+    {
+      key: "total",
+      header: "Grand Total (₹)",
+      align: "right",
+      render: (inv) => (
+        <span className="font-bold text-slate-900">
+          ₹{Number(inv.grandTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Payment",
+      render: (inv) => <StatusBadge status={inv.paymentStatus} dot />,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (inv) => {
+        const paidSum = (inv.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
+        const balance = Math.max(0, Number(inv.grandTotal) - paidSum);
+        return (
+          <div className="flex justify-end gap-3 text-xs">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedInvoice(inv);
+              }}
+              className="text-navy-700 hover:underline flex items-center gap-1 font-semibold"
+            >
+              <FileText size={12} /> Folio / PDF
+            </button>
+            {balance > 0 && inv.paymentStatus !== "PAID" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPayInvoice(inv);
+                  setPayAmount(balance);
+                  setPayMode("UPI");
+                  setTxnId("");
+                }}
+                className="text-emerald-700 hover:underline flex items-center gap-1 font-semibold"
+              >
+                <IndianRupee size={12} /> Collect
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const creditColumns: DataColumn<any>[] = [
+    {
+      key: "cn",
+      header: "Credit Note No.",
+      render: (cn) => <span className="font-mono text-xs font-semibold tabular-nums">{cn.creditNoteNumber}</span>,
+    },
+    {
+      key: "inv",
+      header: "Against Invoice",
+      render: (cn) => <span className="font-mono text-xs tabular-nums">{cn.invoice?.invoiceNumber}</span>,
+    },
+    { key: "guest", header: "Guest", render: (cn) => cn.invoice?.guestName },
+    { key: "reason", header: "Reason", render: (cn) => cn.reason },
+    {
+      key: "amt",
+      header: "Amount (₹)",
+      align: "right",
+      render: (cn) => `₹${Number(cn.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
+    },
+    {
+      key: "date",
+      header: "Issued At",
+      render: (cn) => <span className="text-xs tabular-nums">{new Date(cn.issuedAt).toLocaleDateString("en-IN")}</span>,
+    },
+  ];
+
   return (
     <div className="space-y-5 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl text-navy-700">Billing &amp; Invoices</h1>
-          <p className="text-muted-foreground text-sm">
-            GST-compliant tax invoices with CGST + SGST / IGST breakdown
+          <h1 className="font-serif text-2xl font-bold text-slate-900">Billing &amp; Folios</h1>
+          <p className="text-slate-500 text-sm">
+            GST-compliant tax invoices with itemized charges, taxes, and payment tracking
           </p>
         </div>
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="border border-navy-300 text-navy-700 hover:bg-navy-50 text-sm px-3.5 py-2 rounded-lg flex items-center gap-1.5"
-          >
+          <button type="button" onClick={handleExportExcel} className="btn-secondary text-xs">
             <Download size={14} /> Export Excel
           </button>
           <button
@@ -180,7 +310,7 @@ function BillingContent() {
               setSelectedResId(unbilled[0]?.id ?? "");
               setShowCreateModal(true);
             }}
-            className="bg-navy-700 hover:bg-navy-800 text-white text-sm px-4 py-2 rounded-lg flex items-center gap-1.5"
+            className="btn-primary text-xs"
           >
             <Plus size={14} /> Generate Invoice
           </button>
@@ -188,29 +318,31 @@ function BillingContent() {
       </div>
 
       {/* Quick stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
-          { label: "Today's Invoiced", value: `₹${todayRevenue.toLocaleString("en-IN")}`, color: "text-emerald-600" },
-          { label: "Pending Payments", value: `₹${pendingTotal.toLocaleString("en-IN")}`, color: "text-amber-600" },
-          { label: "This Month", value: `₹${monthRevenue.toLocaleString("en-IN")}`, color: "text-navy-700" },
-          { label: "Invoices Issued", value: String(invoices.length), color: "text-blue-600" },
+          { label: "Today's Invoiced", value: `₹${todayRevenue.toLocaleString("en-IN")}`, accent: "border-t-emerald-500", vColor: "text-emerald-700" },
+          { label: "Pending Balance",  value: `₹${pendingTotal.toLocaleString("en-IN")}`,  accent: "border-t-amber-500",   vColor: "text-amber-700" },
+          { label: "This Month",       value: `₹${monthRevenue.toLocaleString("en-IN")}`,  accent: "border-t-navy-600",    vColor: "text-slate-900" },
+          { label: "Invoices Issued",  value: String(invoices.length),                      accent: "border-t-blue-500",    vColor: "text-slate-900" },
         ].map((s) => (
-          <div key={s.label} className="kpi-card">
-            <span className={`kpi-value ${s.color}`}>{s.value}</span>
+          <div key={s.label} className={`kpi-card border-t-2 ${s.accent}`}>
             <span className="kpi-label">{s.label}</span>
+            <span className={`kpi-value text-xl tabular-nums ${s.vColor}`}>{s.value}</span>
           </div>
         ))}
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-muted p-1 rounded-lg w-fit flex-wrap">
+      <div className="flex gap-1 bg-slate-100 border border-slate-200 p-1 rounded-lg w-fit flex-wrap">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`px-4 py-1.5 text-sm rounded-md transition-colors ${
-              tab === t.id ? "bg-white shadow-sm font-medium text-navy-700" : "hover:bg-white/60"
+            className={`px-3.5 py-1.5 text-xs rounded-md transition-colors ${
+              tab === t.id
+                ? "bg-white shadow-sm font-semibold text-navy-800"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             {t.label}
@@ -219,148 +351,52 @@ function BillingContent() {
       </div>
 
       {tab === "CREDIT_NOTES" ? (
-        <div className="bg-white rounded-2xl border shadow-sm overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-navy-700 text-gold-100 text-xs uppercase">
-              <tr>
-                <th className="px-4 py-3 text-left">Credit Note No.</th>
-                <th className="px-4 py-3 text-left">Against Invoice</th>
-                <th className="px-4 py-3 text-left">Guest</th>
-                <th className="px-4 py-3 text-left">Reason</th>
-                <th className="px-4 py-3 text-left">Amount (₹)</th>
-                <th className="px-4 py-3 text-left">Issued At</th>
-              </tr>
-            </thead>
-            <tbody>
-              {creditNotes.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No credit notes issued yet.</td>
-                </tr>
-              ) : (
-                creditNotes.map((cn) => (
-                  <tr key={cn.id} className="border-b">
-                    <td className="px-4 py-3 font-mono text-xs">{cn.creditNoteNumber}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{cn.invoice?.invoiceNumber}</td>
-                    <td className="px-4 py-3">{cn.invoice?.guestName}</td>
-                    <td className="px-4 py-3">{cn.reason}</td>
-                    <td className="px-4 py-3 font-semibold">₹{Number(cn.amount).toLocaleString("en-IN")}</td>
-                    <td className="px-4 py-3 text-xs">{new Date(cn.issuedAt).toLocaleDateString("en-IN")}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={creditColumns}
+          data={creditNotes}
+          rowKey={(cn) => cn.id}
+          loading={loading}
+          emptyTitle="No credit notes issued"
+          emptyDescription="Credit notes issued against adjusted invoices will appear here."
+        />
       ) : (
-        <div className="bg-white rounded-2xl border shadow-sm overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-navy-700 text-gold-100">
-              <tr>
-                {["Invoice No.", "Date", "Guest", "Room", "Nights", "Taxable (₹)", "GST (₹)", "Total (₹)", "Payment", "Actions"].map((h) => (
-                  <th key={h} className="px-4 py-3 text-left font-medium text-xs uppercase tracking-wide">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-10 text-center text-muted-foreground">Loading invoices…</td>
-                </tr>
-              ) : filteredInvoices.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-muted-foreground">
-                    No invoices found. Click &ldquo;Generate Invoice&rdquo; after checking in a guest.
-                  </td>
-                </tr>
-              ) : (
-                filteredInvoices.map((inv) => {
-                  const paidSum = (inv.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-                  const balance = Math.max(0, Number(inv.grandTotal) - paidSum);
-                  return (
-                    <tr key={inv.id} className="border-b hover:bg-gray-50">
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-navy-700">{inv.invoiceNumber}</td>
-                      <td className="px-4 py-3 text-xs">{new Date(inv.invoiceDate).toLocaleDateString("en-IN")}</td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium">{inv.guestName}</div>
-                        <div className="text-xs text-muted-foreground">{inv.guestMobile}</div>
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        {inv.reservation?.room?.number ?? "—"} · {inv.reservation?.room?.roomType?.name ?? ""}
-                      </td>
-                      <td className="px-4 py-3">{inv.reservation?.totalNights ?? "—"}</td>
-                      <td className="px-4 py-3">{Number(inv.taxableAmount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                      <td className="px-4 py-3">{Number(inv.totalGst).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                      <td className="px-4 py-3 font-semibold">{Number(inv.grandTotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                            inv.paymentStatus === "PAID"
-                              ? "badge-available"
-                              : inv.paymentStatus === "PARTIAL"
-                              ? "badge-reserved"
-                              : "badge-dirty"
-                          }`}
-                        >
-                          {inv.paymentStatus}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex gap-3 items-center text-xs">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedInvoice(inv)}
-                            className="text-navy-600 hover:underline flex items-center gap-1 font-medium"
-                          >
-                            <FileText size={12} /> View / Print
-                          </button>
-                          {balance > 0 && inv.paymentStatus !== "PAID" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPayInvoice(inv);
-                                setPayAmount(balance);
-                                setPayMode("UPI");
-                                setTxnId("");
-                              }}
-                              className="text-emerald-700 hover:underline flex items-center gap-1 font-medium"
-                            >
-                              <IndianRupee size={12} /> Pay
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={invoiceColumns}
+          data={filteredInvoices}
+          rowKey={(inv) => inv.id}
+          loading={loading}
+          onRowClick={(inv) => setSelectedInvoice(inv)}
+          emptyTitle="No invoices found"
+          emptyDescription="Generate a GST tax invoice after checking in or checking out a reservation."
+          emptyActionLabel="+ Generate Invoice"
+          onEmptyAction={() => {
+            setSelectedResId(unbilled[0]?.id ?? "");
+            setShowCreateModal(true);
+          }}
+        />
       )}
 
       {/* Generate Invoice Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form onSubmit={handleGenerateInvoice} className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="font-serif text-lg text-navy-700 font-bold">Issue Tax Invoice</h3>
-              <button type="button" onClick={() => setShowCreateModal(false)} className="p-1 hover:bg-gray-100 rounded-lg">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={handleGenerateInvoice} className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-serif text-lg text-slate-900 font-bold">Issue Tax Invoice</h3>
+              <button type="button" onClick={() => setShowCreateModal(false)} className="p-1 hover:bg-slate-100 rounded-lg">
                 <X size={18} />
               </button>
             </div>
             {unbilled.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-4">
+              <p className="text-sm text-slate-500 py-4">
                 All active or checked-out reservations already have invoices issued.
               </p>
             ) : (
               <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1">Select Stay / Reservation *</label>
+                <label className="form-label">Select Stay / Reservation *</label>
                 <select
                   value={selectedResId}
                   onChange={(e) => setSelectedResId(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm bg-white"
+                  className="form-input"
                   required
                 >
                   <option value="">Choose reservation…</option>
@@ -373,11 +409,11 @@ function BillingContent() {
               </div>
             )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCreateModal(false)} className="px-4 py-2 border rounded-lg text-sm">
+              <button type="button" onClick={() => setShowCreateModal(false)} className="btn-secondary text-xs">
                 Close
               </button>
               {unbilled.length > 0 && (
-                <button type="submit" className="px-5 py-2 bg-navy-700 text-white rounded-lg text-sm font-medium">
+                <button type="submit" className="btn-primary text-xs">
                   Generate GST Invoice
                 </button>
               )}
@@ -388,18 +424,18 @@ function BillingContent() {
 
       {/* Record Payment Modal */}
       {payInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form onSubmit={handleRecordPayment} className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="font-serif text-lg text-navy-700 font-bold">
-                Record Payment · {payInvoice.invoiceNumber}
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={handleRecordPayment} className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-serif text-lg text-slate-900 font-bold">
+                Collect Payment · {payInvoice.invoiceNumber}
               </h3>
-              <button type="button" onClick={() => setPayInvoice(null)} className="p-1 hover:bg-gray-100 rounded-lg">
+              <button type="button" onClick={() => setPayInvoice(null)} className="p-1 hover:bg-slate-100 rounded-lg">
                 <X size={18} />
               </button>
             </div>
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Amount (₹) *</label>
+              <label className="form-label">Amount (₹) *</label>
               <input
                 type="number"
                 required
@@ -407,15 +443,15 @@ function BillingContent() {
                 step="0.01"
                 value={payAmount}
                 onChange={(e) => setPayAmount(Number(e.target.value))}
-                className="w-full border rounded-lg px-3 py-2 text-sm"
+                className="form-input tabular-nums"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Payment Mode *</label>
+              <label className="form-label">Payment Mode *</label>
               <select
                 value={payMode}
                 onChange={(e) => setPayMode(e.target.value)}
-                className="w-full border rounded-lg px-3 py-2 text-sm bg-white"
+                className="form-input"
               >
                 <option value="UPI">UPI</option>
                 <option value="CASH">Cash</option>
@@ -424,20 +460,20 @@ function BillingContent() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1">Transaction / UTR Reference</label>
+              <label className="form-label">Transaction / UTR Reference</label>
               <input
                 type="text"
                 value={txnId}
                 onChange={(e) => setTxnId(e.target.value)}
                 placeholder="Optional UPI / Card ref"
-                className="w-full border rounded-lg px-3 py-2 text-sm font-mono"
+                className="form-input font-mono"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setPayInvoice(null)} className="px-4 py-2 border rounded-lg text-sm">
+              <button type="button" onClick={() => setPayInvoice(null)} className="btn-secondary text-xs">
                 Cancel
               </button>
-              <button type="submit" className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium">
+              <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
                 Confirm Payment
               </button>
             </div>
@@ -445,32 +481,29 @@ function BillingContent() {
         </div>
       )}
 
-      {/* Invoice PDF / Print Preview Modal */}
+      {/* Invoice Folio & Print Preview Modal */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b">
-              <h3 className="font-serif text-lg text-navy-700 font-bold">
-                Tax Invoice Preview · {selectedInvoice.invoiceNumber}
-              </h3>
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200">
+              <div>
+                <h3 className="font-serif text-lg text-slate-900 font-bold">
+                  Folio &amp; Tax Invoice · {selectedInvoice.invoiceNumber}
+                </h3>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  Taxable ₹{Number(selectedInvoice.taxableAmount).toLocaleString("en-IN")} · GST ₹{Number(selectedInvoice.totalGst).toLocaleString("en-IN")} · Total ₹{Number(selectedInvoice.grandTotal).toLocaleString("en-IN")}
+                </p>
+              </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePrintInvoice}
-                  className="bg-navy-700 hover:bg-navy-800 text-white text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
-                >
+                <button type="button" onClick={handlePrintInvoice} className="btn-primary text-xs">
                   <Printer size={14} /> Print / Save PDF
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvoice(null)}
-                  className="p-1.5 hover:bg-gray-100 rounded-lg"
-                >
+                <button type="button" onClick={() => setSelectedInvoice(null)} className="p-1.5 hover:bg-slate-100 rounded-lg">
                   <X size={18} />
                 </button>
               </div>
             </div>
-            <div className="overflow-y-auto p-4 bg-gray-100">
+            <div className="overflow-y-auto p-4 bg-slate-100">
               <InvoicePDF invoice={selectedInvoice} />
             </div>
           </div>
@@ -482,7 +515,7 @@ function BillingContent() {
 
 export default function BillingPage() {
   return (
-    <Suspense fallback={<div className="py-12 text-center text-muted-foreground">Loading billing…</div>}>
+    <Suspense fallback={<div className="py-12 text-center text-slate-500">Loading billing…</div>}>
       <BillingContent />
     </Suspense>
   );

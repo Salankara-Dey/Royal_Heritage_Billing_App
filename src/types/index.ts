@@ -16,6 +16,22 @@ export type RoomStatus =
   | "MAINTENANCE"
   | "OUT_OF_ORDER";
 
+export type CleanlinessStatus =
+  | "CLEAN"
+  | "DIRTY"
+  | "CLEANING"
+  | "INSPECTED";
+
+export type BookingSource =
+  | "DIRECT"
+  | "WALK_IN"
+  | "PHONE"
+  | "BOOKING_COM"
+  | "EXPEDIA"
+  | "MAKEMYTRIP"
+  | "OTA"
+  | "REFERRAL";
+
 export type ReservationStatus =
   | "PENDING"
   | "CONFIRMED"
@@ -54,12 +70,13 @@ export interface RoomType {
 }
 
 export interface Room {
-  id:         string;
-  number:     string;
-  floor:      number;
-  roomType:   RoomType;
-  status:     RoomStatus;
-  notes?:     string;
+  id:                string;
+  number:            string;
+  floor:             number;
+  roomType:          RoomType;
+  status:            RoomStatus;
+  cleanlinessStatus?: CleanlinessStatus;
+  notes?:            string;
 }
 
 export interface Guest {

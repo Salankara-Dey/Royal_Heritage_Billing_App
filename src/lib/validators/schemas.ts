@@ -42,6 +42,17 @@ export const GuestSchema = z.object({
 
 // ─── Reservation ─────────────────────────────────────────────────────────────
 
+export const BOOKING_SOURCES = [
+  "DIRECT",
+  "WALK_IN",
+  "PHONE",
+  "BOOKING_COM",
+  "EXPEDIA",
+  "MAKEMYTRIP",
+  "OTA",
+  "REFERRAL",
+] as const;
+
 export const ReservationSchema = z.object({
   guestMobile:   z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"),
   guestName:     z.string().min(2).optional(),
@@ -50,7 +61,7 @@ export const ReservationSchema = z.object({
   checkOutDate:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format"),
   numGuests:     z.coerce.number().int().min(1).max(6).default(1),
   ratePerNight:  z.coerce.number().positive().optional(),
-  source:        z.enum(["WALK_IN","PHONE","OTA","REFERRAL"]).default("WALK_IN"),
+  source:        z.enum(BOOKING_SOURCES).default("DIRECT"),
   advanceAmount: z.coerce.number().min(0).default(0),
   notes:         z.string().optional(),
 }).refine((d) => d.checkOutDate > d.checkInDate, {

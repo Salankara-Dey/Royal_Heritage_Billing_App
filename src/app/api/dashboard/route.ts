@@ -99,8 +99,10 @@ export async function GET() {
   const availableRooms = rooms.filter((r) => r.status === "AVAILABLE").length;
   const occupiedRooms = rooms.filter((r) => r.status === "OCCUPIED").length;
   const reservedRooms = rooms.filter((r) => r.status === "RESERVED").length;
-  const dirtyRooms = rooms.filter((r) => r.status === "DIRTY").length;
-  const cleaningRooms = rooms.filter((r) => r.status === "CLEANING").length;
+  const dirtyRooms = rooms.filter((r) => (r.cleanlinessStatus ?? "CLEAN") === "DIRTY" || r.status === "DIRTY").length;
+  const cleaningRooms = rooms.filter((r) => r.cleanlinessStatus === "CLEANING" || r.status === "CLEANING").length;
+  const inspectedRooms = rooms.filter((r) => r.cleanlinessStatus === "INSPECTED").length;
+  const cleanRooms = rooms.filter((r) => (r.cleanlinessStatus ?? "CLEAN") === "CLEAN").length;
   const maintenanceRooms = rooms.filter((r) => r.status === "MAINTENANCE" || r.status === "OUT_OF_ORDER").length;
 
   const occupancyPercent = Math.round((occupiedRooms / totalRooms) * 100);
@@ -184,6 +186,8 @@ export async function GET() {
       revpar,
       dirtyRooms,
       cleaningRooms,
+      inspectedRooms,
+      cleanRooms,
       readyRooms: availableRooms,
       maintenanceRooms,
       lowStockItems: lowStockList.length,
@@ -193,6 +197,7 @@ export async function GET() {
       number: r.number,
       floor: r.floor,
       status: r.status,
+      cleanlinessStatus: r.cleanlinessStatus ?? "CLEAN",
       notes: r.notes,
       roomType: {
         id: r.roomType.id,

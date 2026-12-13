@@ -7,7 +7,12 @@ export async function GET() {
   if (!session) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 
   const [dirtyRooms, inventory, pendingInvoices] = await Promise.all([
-    prisma.room.count({ where: { isActive: true, status: "DIRTY" } }),
+    prisma.room.count({
+      where: {
+        isActive: true,
+        OR: [{ cleanlinessStatus: "DIRTY" }, { status: "DIRTY" }],
+      },
+    }),
     prisma.inventoryItem.findMany({
       where: { isActive: true },
       select: { currentStock: true, reorderLevel: true },

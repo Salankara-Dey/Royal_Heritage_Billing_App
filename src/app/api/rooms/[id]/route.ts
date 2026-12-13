@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 
-const VALID_STATUSES = [
+const VALID_OCCUPANCY_STATUSES = [
   "AVAILABLE",
   "OCCUPIED",
   "RESERVED",
@@ -10,6 +10,13 @@ const VALID_STATUSES = [
   "CLEANING",
   "MAINTENANCE",
   "OUT_OF_ORDER",
+];
+
+const VALID_CLEANLINESS_STATUSES = [
+  "CLEAN",
+  "DIRTY",
+  "CLEANING",
+  "INSPECTED",
 ];
 
 export async function GET(
@@ -64,14 +71,19 @@ export async function PATCH(
   if (!existing) return NextResponse.json({ message: "Room not found" }, { status: 404 });
 
   const nextStatus = body.status ?? existing.status;
-  if (!VALID_STATUSES.includes(nextStatus)) {
+  if (!VALID_OCCUPANCY_STATUSES.includes(nextStatus)) {
     return NextResponse.json({ message: "Invalid room status" }, { status: 400 });
   }
 
-  // Housekeeping can only set housekeeping statuses
+  const nextCleanliness = body.cleanlinessStatus ?? existing.cleanlinessStatus ?? "CLEAN";
+  if (!VALID_CLEANLINESS_STATUSES.includes(nextCleanliness)) {
+    return NextResponse.json({ message: "Invalid cleanliness status" }, { status: 400 });
+  }
+
   if (
     session.user.role === "HOUSEKEEPING" &&
-    !["AVAILABLE", "DIRTY", "CLEANING", "MAINTENANCE"].includes(nextStatus)
+    body.status &&
+    !["AVAILABLE", "MAINTENANCE", "OUT_OF_ORDER"].includes(nextStatus)
   ) {
     return NextResponse.json({ message: "Forbidden status transition" }, { status: 403 });
   }
@@ -80,17 +92,18 @@ export async function PATCH(
     where: { id: existing.id },
     data: {
       status: nextStatus,
+      cleanlinessStatus: nextCleanliness,
       notes: body.notes !== undefined ? body.notes : existing.notes,
     },
     include: { roomType: true },
   });
 
-  if (nextStatus !== existing.status) {
+  if (nextStatus !== existing.status || nextCleanliness !== existing.cleanlinessStatus) {
     await prisma.roomStatusLog.create({
       data: {
         roomId: existing.id,
-        fromStatus: existing.status,
-        toStatus: nextStatus,
+        fromStatus: `${existing.status}/${existing.cleanlinessStatus}`,
+        toStatus: `${nextStatus}/${nextCleanliness}`,
         reason: body.reason ?? null,
         changedBy: session.user.id,
       },
@@ -103,7 +116,11 @@ export async function PATCH(
       action: "ROOM_STATUS_CHANGED",
       entity: "Room",
       entityId: existing.id,
-      meta: JSON.stringify({ number: existing.number, from: existing.status, to: nextStatus }),
+      meta: JSON.stringify({
+        number: existing.number,
+        from: `${existing.status}/${existing.cleanlinessStatus}`,
+        to: `${nextStatus}/${nextCleanliness}`,
+      }),
     },
   });
 

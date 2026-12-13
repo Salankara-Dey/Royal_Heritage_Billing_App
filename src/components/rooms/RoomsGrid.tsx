@@ -3,8 +3,9 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { BedDouble, Info } from "lucide-react";
-import { cn } from "@/lib/utils/cn";
 import { useRoomFilterStore } from "@/store";
+import { DataTable, DataColumn } from "@/components/ui/DataTable";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { RoomStatus } from "@/types";
 
 interface ApiRoom {
@@ -12,6 +13,7 @@ interface ApiRoom {
   number: string;
   floor: number;
   status: RoomStatus;
+  cleanlinessStatus?: string;
   notes?: string | null;
   roomType: {
     id: string;
@@ -20,16 +22,6 @@ interface ApiRoom {
     gstRatePercent: string | number;
   };
 }
-
-const STATUS_BADGE: Record<RoomStatus, string> = {
-  AVAILABLE:   "badge-available",
-  OCCUPIED:    "badge-occupied",
-  RESERVED:    "badge-reserved",
-  DIRTY:       "badge-dirty",
-  CLEANING:    "badge-cleaning",
-  MAINTENANCE: "badge-maintenance",
-  OUT_OF_ORDER:"badge-out-of-order",
-};
 
 export default function RoomsGrid() {
   const [rooms, setRooms] = useState<ApiRoom[]>([]);
@@ -57,71 +49,79 @@ export default function RoomsGrid() {
     return true;
   });
 
-  return (
-    <div className="bg-white rounded-2xl border shadow-sm overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="bg-navy-700 text-gold-100">
-          <tr>
-            {["Room No.", "Floor", "Type", "Rate / Night", "GST %", "Status", "Actions"].map((h) => (
-              <th key={h} className="px-4 py-3 text-left text-xs uppercase font-medium tracking-wide">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {loading ? (
-            <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
-                Loading rooms…
-              </td>
-            </tr>
-          ) : filtered.length === 0 ? (
-            <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
-                No rooms match the selected filters.
-              </td>
-            </tr>
-          ) : (
-            filtered.map((r) => (
-              <tr key={r.id} className="border-b hover:bg-gray-50">
-                <td className="px-4 py-3 font-semibold">
-                  <span className="flex items-center gap-2">
-                    <BedDouble size={14} className="text-muted-foreground" /> {r.number}
-                  </span>
-                </td>
-                <td className="px-4 py-3">Floor {r.floor}</td>
-                <td className="px-4 py-3">{r.roomType.name}</td>
-                <td className="px-4 py-3">₹{Number(r.roomType.baseRate).toLocaleString("en-IN")}</td>
-                <td className="px-4 py-3 text-muted-foreground">{Number(r.roomType.gstRatePercent)}%</td>
-                <td className="px-4 py-3">
-                  <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", STATUS_BADGE[r.status])}>
-                    {r.status.replace("_", " ")}
-                  </span>
-                </td>
-                <td className="px-4 py-3">
-                  <div className="flex gap-3 items-center">
-                    {r.status === "AVAILABLE" && (
-                      <Link
-                        href={`/reservations/new?room=${r.id}`}
-                        className="text-xs font-medium text-emerald-600 hover:underline"
-                      >
-                        Book
-                      </Link>
-                    )}
-                    <Link
-                      href={`/rooms/${r.number}`}
-                      className="text-xs text-navy-600 hover:underline flex items-center gap-0.5"
-                    >
-                      <Info size={11} /> Details
-                    </Link>
-                  </div>
-                </td>
-              </tr>
-            ))
+  const columns: DataColumn<ApiRoom>[] = [
+    {
+      key: "number",
+      header: "Room No.",
+      render: (r) => (
+        <span className="font-bold text-slate-900 tabular-nums flex items-center gap-2">
+          <BedDouble size={14} className="text-slate-400" /> {r.number}
+        </span>
+      ),
+    },
+    {
+      key: "floor",
+      header: "Floor",
+      render: (r) => <span className="text-xs text-slate-600 tabular-nums">Floor {r.floor}</span>,
+    },
+    {
+      key: "type",
+      header: "Room Type",
+      render: (r) => <span className="font-medium text-slate-800">{r.roomType.name}</span>,
+    },
+    {
+      key: "rate",
+      header: "Tariff / Night",
+      align: "right",
+      render: (r) => (
+        <span className="font-semibold text-slate-900">
+          ₹{Number(r.roomType.baseRate).toLocaleString("en-IN")}
+        </span>
+      ),
+    },
+    {
+      key: "gst",
+      header: "GST %",
+      align: "right",
+      render: (r) => <span className="text-slate-500">{Number(r.roomType.gstRatePercent)}%</span>,
+    },
+    {
+      key: "occupancy",
+      header: "Occupancy",
+      render: (r) => <StatusBadge status={r.status} dot />,
+    },
+    {
+      key: "cleanliness",
+      header: "Housekeeping",
+      render: (r) => <StatusBadge status={r.cleanlinessStatus ?? "CLEAN"} dot />,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (r) => (
+        <div className="flex justify-end gap-3 text-xs">
+          {r.status === "AVAILABLE" && (
+            <Link href={`/reservations/new?room=${r.id}`} className="font-semibold text-emerald-700 hover:underline">
+              Book
+            </Link>
           )}
-        </tbody>
-      </table>
-    </div>
+          <Link href={`/rooms/${r.number}`} className="font-semibold text-navy-700 hover:underline inline-flex items-center gap-1">
+            <Info size={12} /> Details
+          </Link>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      data={filtered}
+      rowKey={(r) => r.id}
+      loading={loading}
+      emptyTitle="No rooms match the selected filters"
+      emptyDescription="Try clearing the floor, status, or room type filter."
+    />
   );
 }
