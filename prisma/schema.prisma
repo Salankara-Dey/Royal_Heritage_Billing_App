@@ -262,10 +262,10 @@ model Invoice {
   invoiceNumber   String        @unique  // RH/2026-27/1132
   financialYear   String        // "2026-27"
   sequenceNumber  Int
-  reservationId   String        @unique
-  reservation     Reservation   @relation(fields: [reservationId], references: [id])
-  invoiceDate     DateTime       @default(now())
-  invoiceType       String @default("ACCOMMODATION")
+  reservationId   String?       @unique
+  reservation     Reservation?  @relation(fields: [reservationId], references: [id])
+  invoiceDate     DateTime      @default(now())
+  invoiceType     String        @default("Accommodation Invoice")
   placeOfSupply   String        @default("Odisha")
   reverseCharge   Boolean       @default(false)
   // Guest snapshot at invoice time
@@ -273,6 +273,9 @@ model Invoice {
   guestMobile     String
   guestAddress    String?
   guestGstin      String?
+  // Editable Stay & Payment details snapshot (JSON)
+  stayDetailsJson    String?
+  paymentDetailsJson String?
   // Totals (computed and stored for immutability)
   taxableAmount   Decimal       
   cgstAmount      Decimal       

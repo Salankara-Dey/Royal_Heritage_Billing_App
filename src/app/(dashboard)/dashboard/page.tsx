@@ -8,27 +8,24 @@ import KpiCards from "@/components/dashboard/KpiCards";
 import FloorMap, { FloorMapRoom } from "@/components/rooms/FloorMap";
 import RecentActivity from "@/components/dashboard/RecentActivity";
 import PendingPayments from "@/components/dashboard/PendingPayments";
-import HousekeepingSummary from "@/components/dashboard/HousekeepingSummary";
-import LowStockAlerts from "@/components/dashboard/LowStockAlerts";
 import type { DashboardKpis } from "@/types";
 
 const RevenueChart = dynamic(() => import("@/components/dashboard/RevenueChart"), {
   ssr: false,
-  loading: () => <div className="bg-white rounded-2xl border shadow-sm p-5 h-[274px] animate-pulse" />,
+  loading: () => <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-[274px] animate-pulse" />,
 });
 
 const OccupancyChart = dynamic(() => import("@/components/dashboard/OccupancyChart"), {
   ssr: false,
-  loading: () => <div className="bg-white rounded-2xl border shadow-sm p-5 h-[274px] animate-pulse" />,
+  loading: () => <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-[274px] animate-pulse" />,
 });
 
 interface DashboardResponse {
-  kpis: DashboardKpis & { cleaningRooms?: number; readyRooms?: number };
+  kpis: DashboardKpis;
   rooms: FloorMapRoom[];
   revenueSeries: { day: string; revenue: number }[];
   occupancySeries: { day: string; occupancy: number }[];
   pendingPaymentsList: any[];
-  lowStockList: any[];
   recentActivity: any[];
 }
 
@@ -70,11 +67,10 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Greeting + quick actions */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl text-navy-700">Hotel Operations Dashboard</h1>
-          <p className="text-muted-foreground text-sm">
+          <h1 className="font-serif text-2xl font-bold text-slate-900">Hotel Operations Dashboard</h1>
+          <p className="text-slate-500 text-sm">
             {new Date().toLocaleDateString("en-IN", {
               weekday: "long",
               year: "numeric",
@@ -88,20 +84,14 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={load}
-            className="border border-navy-200 text-navy-700 hover:bg-navy-50 text-xs px-3 py-2 rounded-lg flex items-center gap-1.5"
+            className="btn-secondary text-xs"
           >
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
-          <Link
-            href="/guests/new"
-            className="border border-navy-300 text-navy-700 hover:bg-navy-50 text-xs px-3 py-2 rounded-lg flex items-center gap-1.5"
-          >
+          <Link href="/guests/new" className="btn-secondary text-xs">
             <UserPlus size={13} /> Register Guest
           </Link>
-          <Link
-            href="/reservations/new"
-            className="bg-navy-700 hover:bg-navy-800 text-white text-xs px-3.5 py-2 rounded-lg flex items-center gap-1.5"
-          >
+          <Link href="/reservations/new" className="btn-primary text-xs">
             <CalendarPlus size={13} /> New Booking
           </Link>
         </div>
@@ -113,8 +103,10 @@ export default function DashboardPage() {
       {/* Floor map */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-serif text-lg text-navy-700">Live 3-Floor Room Matrix (Click any room for actions)</h2>
-          <Link href="/rooms" className="text-xs text-navy-600 hover:underline">
+          <h2 className="font-serif text-lg font-bold text-slate-900">
+            Live 3-Floor Room Matrix (Click any room for actions)
+          </h2>
+          <Link href="/rooms" className="text-xs font-semibold text-navy-700 hover:underline">
             Table View →
           </Link>
         </div>
@@ -128,19 +120,10 @@ export default function DashboardPage() {
       </div>
 
       {/* Bottom row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <PendingPayments items={data?.pendingPaymentsList ?? []} />
-        <HousekeepingSummary
-          dirty={kpis.dirtyRooms}
-          cleaning={data?.kpis.cleaningRooms ?? 0}
-          ready={data?.kpis.readyRooms ?? kpis.availableRooms}
-          maintenance={kpis.maintenanceRooms}
-        />
-        <LowStockAlerts items={data?.lowStockList ?? []} />
+        <RecentActivity items={data?.recentActivity ?? []} />
       </div>
-
-      {/* Audit trail */}
-      <RecentActivity items={data?.recentActivity ?? []} />
     </div>
   );
 }

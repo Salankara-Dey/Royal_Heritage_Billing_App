@@ -53,15 +53,6 @@ export async function PATCH(
     if (!["CONFIRMED", "PENDING"].includes(reservation.status)) {
       return NextResponse.json({ message: "Cannot check in from current status" }, { status: 400 });
     }
-    if (reservation.room.cleanlinessStatus === "DIRTY") {
-      // Allow override if explicitly passed, otherwise warn
-      if (!body.allowDirtyOverride) {
-        return NextResponse.json(
-          { message: `Room ${reservation.room.number} is marked Dirty. Inspect/clean first or confirm override.` },
-          { status: 409 }
-        );
-      }
-    }
 
     const updated = await prisma.reservation.update({
       where: { id },

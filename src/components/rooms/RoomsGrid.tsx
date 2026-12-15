@@ -86,14 +86,9 @@ export default function RoomsGrid() {
       render: (r) => <span className="text-slate-500">{Number(r.roomType.gstRatePercent)}%</span>,
     },
     {
-      key: "occupancy",
-      header: "Occupancy",
+      key: "status",
+      header: "Status",
       render: (r) => <StatusBadge status={r.status} dot />,
-    },
-    {
-      key: "cleanliness",
-      header: "Housekeeping",
-      render: (r) => <StatusBadge status={r.cleanlinessStatus ?? "CLEAN"} dot />,
     },
     {
       key: "actions",

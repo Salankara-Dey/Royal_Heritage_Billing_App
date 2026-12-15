@@ -13,7 +13,6 @@ const REPORTS = [
   { id: "gst-summary",         title: "GST Summary",            desc: "CGST, SGST, IGST & total GST for CA filing", icon: "🧾" },
   { id: "payment-collection",  title: "Payment Collection",     desc: "Collections by mode (Cash / UPI / Card)", icon: "💳" },
   { id: "outstanding",         title: "Outstanding Balances",   desc: "Unpaid and partially paid invoices", icon: "⚠️" },
-  { id: "inventory-valuation", title: "Inventory Valuation",    desc: "Current stock value and low-stock items", icon: "📦" },
 ];
 
 export default function ReportsPage() {

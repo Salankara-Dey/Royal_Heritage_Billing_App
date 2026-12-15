@@ -5,15 +5,14 @@ import {
   Bell,
   Menu,
   Search,
-  AlertTriangle,
-  Sparkles,
   Receipt,
   Plus,
   Building2,
   CalendarPlus,
   UserPlus,
-  Wrench,
   ChevronDown,
+  LogIn,
+  LogOut,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -24,8 +23,8 @@ interface TopBarProps {
 }
 
 interface AlertsData {
-  dirtyRooms: number;
-  lowStockItems: number;
+  arrivalsToday: number;
+  departuresToday: number;
   pendingInvoices: number;
 }
 
@@ -36,8 +35,8 @@ export default function TopBar({ user }: TopBarProps) {
   const [showAlerts, setShowAlerts] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [alerts, setAlerts] = useState<AlertsData>({
-    dirtyRooms: 0,
-    lowStockItems: 0,
+    arrivalsToday: 0,
+    departuresToday: 0,
     pendingInvoices: 0,
   });
 
@@ -47,8 +46,8 @@ export default function TopBar({ user }: TopBarProps) {
       .then((d) => {
         if (d) {
           setAlerts({
-            dirtyRooms: d.dirtyRooms ?? 0,
-            lowStockItems: d.lowStockItems ?? 0,
+            arrivalsToday: d.arrivalsToday ?? 0,
+            departuresToday: d.departuresToday ?? 0,
             pendingInvoices: d.pendingInvoices ?? 0,
           });
         }
@@ -56,7 +55,7 @@ export default function TopBar({ user }: TopBarProps) {
       .catch(() => {});
   }, []);
 
-  const totalAlerts = alerts.dirtyRooms + alerts.lowStockItems + alerts.pendingInvoices;
+  const totalAlerts = alerts.arrivalsToday + alerts.departuresToday + alerts.pendingInvoices;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,7 +72,6 @@ export default function TopBar({ user }: TopBarProps) {
 
   return (
     <header className="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 md:px-6 shrink-0 relative z-30">
-      {/* Left: hamburger + property switcher + global search */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
@@ -84,7 +82,6 @@ export default function TopBar({ user }: TopBarProps) {
           <Menu size={20} />
         </button>
 
-        {/* Property Switcher Pill */}
         <div
           className="hidden lg:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700"
           title="Active Property"
@@ -95,7 +92,6 @@ export default function TopBar({ user }: TopBarProps) {
           <span className="text-slate-500 tabular-nums">15 Rooms</span>
         </div>
 
-        {/* Global Search */}
         <form onSubmit={handleSearch} className="relative hidden sm:block">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -108,9 +104,7 @@ export default function TopBar({ user }: TopBarProps) {
         </form>
       </div>
 
-      {/* Right: Quick Create + Alerts + User */}
       <div className="flex items-center gap-2.5">
-        {/* Quick Create Menu */}
         <div className="relative">
           <button
             type="button"
@@ -148,18 +142,10 @@ export default function TopBar({ user }: TopBarProps) {
               >
                 <Receipt size={14} className="text-amber-600" /> Issue Tax Invoice
               </Link>
-              <Link
-                href="/housekeeping"
-                onClick={() => setShowCreate(false)}
-                className="flex items-center gap-2.5 px-3.5 py-2 hover:bg-slate-50 text-slate-700"
-              >
-                <Wrench size={14} className="text-rose-600" /> Maintenance Ticket
-              </Link>
             </div>
           )}
         </div>
 
-        {/* Notifications */}
         <div className="relative">
           <button
             type="button"
@@ -172,35 +158,35 @@ export default function TopBar({ user }: TopBarProps) {
           >
             <Bell size={17} />
             {totalAlerts > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-500 rounded-full ring-2 ring-white" />
             )}
           </button>
 
           {showAlerts && (
             <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-lg p-3 space-y-1.5 text-xs z-50">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-1">
-                <span className="font-semibold text-slate-800">Operational Alerts</span>
+                <span className="font-semibold text-slate-800">Front-Desk Summary</span>
                 <span className="text-slate-500 tabular-nums">{totalAlerts} active</span>
               </div>
               <Link
-                href="/housekeeping"
+                href="/reservations"
                 onClick={() => setShowAlerts(false)}
                 className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50"
               >
-                <span className="flex items-center gap-2 text-orange-700 font-medium">
-                  <Sparkles size={14} /> Dirty Rooms
+                <span className="flex items-center gap-2 text-emerald-700 font-medium">
+                  <LogIn size={14} /> Arrivals Today
                 </span>
-                <span className="font-bold tabular-nums">{alerts.dirtyRooms}</span>
+                <span className="font-bold tabular-nums">{alerts.arrivalsToday}</span>
               </Link>
               <Link
-                href="/inventory"
+                href="/reservations"
                 onClick={() => setShowAlerts(false)}
                 className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50"
               >
-                <span className="flex items-center gap-2 text-rose-700 font-medium">
-                  <AlertTriangle size={14} /> Low Stock Items
+                <span className="flex items-center gap-2 text-blue-700 font-medium">
+                  <LogOut size={14} /> Departures Today
                 </span>
-                <span className="font-bold tabular-nums">{alerts.lowStockItems}</span>
+                <span className="font-bold tabular-nums">{alerts.departuresToday}</span>
               </Link>
               <Link
                 href="/billing"
@@ -216,7 +202,6 @@ export default function TopBar({ user }: TopBarProps) {
           )}
         </div>
 
-        {/* User Profile */}
         <Link href="/settings" className="flex items-center gap-2.5 pl-3 border-l border-slate-200 hover:opacity-85">
           <div className="w-8 h-8 rounded-full bg-navy-700 flex items-center justify-center text-white text-xs font-bold uppercase shadow-sm">
             {user.name.charAt(0)}

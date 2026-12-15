@@ -129,7 +129,7 @@ export function amountInWords(amount: number): string {
   if (thous) parts.push(belowThousand(thous) + " Thousand");
   if (rem)   parts.push(belowThousand(rem));
 
-  let words = (parts.join(" ") || "Zero") + " Rupees";
+  let words = "Rupees " + (parts.join(" ") || "Zero");
   if (paise) words += " and " + belowThousand(paise) + " Paise";
   words += " Only";
   return words;

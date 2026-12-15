@@ -8,8 +8,6 @@ import {
   CalendarDays,
   Users,
   Receipt,
-  Sparkles,
-  Package,
   BarChart3,
   Settings,
   LogOut,
@@ -33,8 +31,6 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/reservations", label: "Reservations", icon: CalendarDays,    roles: ["ADMIN", "MANAGER", "FRONT_DESK"] },
   { href: "/guests",       label: "Guests",       icon: Users,           roles: ["ADMIN", "MANAGER", "FRONT_DESK", "ACCOUNTANT"] },
   { href: "/billing",      label: "Billing",      icon: Receipt,         roles: ["ADMIN", "MANAGER", "FRONT_DESK", "ACCOUNTANT"] },
-  { href: "/housekeeping", label: "Housekeeping", icon: Sparkles,        roles: ["ADMIN", "MANAGER", "FRONT_DESK", "HOUSEKEEPING"] },
-  { href: "/inventory",    label: "Inventory",    icon: Package,         roles: ["ADMIN", "MANAGER", "FRONT_DESK", "ACCOUNTANT"] },
   { href: "/reports",      label: "Reports",      icon: BarChart3,       roles: ["ADMIN", "MANAGER", "ACCOUNTANT"] },
   { href: "/settings",     label: "Settings",     icon: Settings,        roles: ["ADMIN", "MANAGER", "FRONT_DESK", "HOUSEKEEPING", "ACCOUNTANT"] },
 ];

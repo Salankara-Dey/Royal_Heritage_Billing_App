@@ -1,30 +1,33 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
+import { startOfDay, endOfDay } from "date-fns";
 
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 
-  const [dirtyRooms, inventory, pendingInvoices] = await Promise.all([
-    prisma.room.count({
+  const now = new Date();
+  const todayStart = startOfDay(now);
+  const todayEnd = endOfDay(now);
+
+  const [arrivalsToday, departuresToday, pendingInvoices] = await Promise.all([
+    prisma.reservation.count({
       where: {
-        isActive: true,
-        OR: [{ cleanlinessStatus: "DIRTY" }, { status: "DIRTY" }],
+        checkInDate: { gte: todayStart, lte: todayEnd },
+        status: { in: ["CONFIRMED", "PENDING"] },
       },
     }),
-    prisma.inventoryItem.findMany({
-      where: { isActive: true },
-      select: { currentStock: true, reorderLevel: true },
+    prisma.reservation.count({
+      where: {
+        checkOutDate: { gte: todayStart, lte: todayEnd },
+        status: "CHECKED_IN",
+      },
     }),
     prisma.invoice.count({
       where: { paymentStatus: { in: ["PENDING", "PARTIAL"] }, isCancelled: false },
     }),
   ]);
 
-  const lowStockItems = inventory.filter(
-    (i) => Number(i.currentStock) <= Number(i.reorderLevel)
-  ).length;
-
-  return NextResponse.json({ dirtyRooms, lowStockItems, pendingInvoices });
+  return NextResponse.json({ arrivalsToday, departuresToday, pendingInvoices });
 }

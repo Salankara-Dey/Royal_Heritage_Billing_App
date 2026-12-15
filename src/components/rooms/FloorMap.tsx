@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   LogIn,
   LogOut,
-  Sparkles,
   Wrench,
   CalendarPlus,
 } from "lucide-react";
@@ -57,13 +56,6 @@ const OCCUPANCY_STYLE: Record<RoomStatus, string> = {
   CLEANING:     "bg-violet-50/70  border-violet-200  text-violet-900  hover:border-violet-400",
   MAINTENANCE:  "bg-rose-50/70    border-rose-200    text-rose-900    hover:border-rose-400",
   OUT_OF_ORDER: "bg-slate-100     border-slate-300   text-slate-600   hover:border-slate-400",
-};
-
-const CLEAN_DOT: Record<CleanlinessStatus, string> = {
-  CLEAN:     "bg-emerald-500",
-  DIRTY:     "bg-orange-500",
-  CLEANING:  "bg-violet-500",
-  INSPECTED: "bg-teal-500",
 };
 
 interface Props {
@@ -147,20 +139,6 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
           <StatusBadge status="MAINTENANCE" dot />
           <StatusBadge status="OUT_OF_ORDER" dot />
         </div>
-        <div className="flex flex-wrap gap-3 text-[11px] text-slate-500">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Clean
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-orange-500" /> Dirty
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-violet-500" /> Cleaning
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-teal-500" /> Inspected
-          </span>
-        </div>
       </div>
 
       {/* Floors */}
@@ -173,9 +151,7 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
                 Floor {floor} · Rooms {floor}01–{floor}05
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-                {floorRooms.map((room) => {
-                  const clean: CleanlinessStatus = room.cleanlinessStatus ?? "CLEAN";
-                  return (
+                {floorRooms.map((room) => (
                     <button
                       key={room.id}
                       type="button"
@@ -187,10 +163,7 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
                     >
                       <div className="flex items-center justify-between w-full">
                         <span className="text-sm font-bold tabular-nums">{room.number}</span>
-                        <span
-                          title={`Cleanliness: ${clean}`}
-                          className={cn("w-2.5 h-2.5 rounded-full ring-2 ring-white", CLEAN_DOT[clean])}
-                        />
+                        <BedDouble size={14} className="opacity-65" />
                       </div>
 
                       <div className="text-[11px] opacity-75 truncate">{room.roomType.name}</div>
@@ -206,8 +179,7 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
                         </span>
                       </div>
                     </button>
-                  );
-                })}
+                ))}
               </div>
             </div>
           );
@@ -226,7 +198,6 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
                 </h3>
                 <div className="flex items-center gap-2 mt-1.5">
                   <StatusBadge status={selected.status} dot />
-                  <StatusBadge status={selected.cleanlinessStatus ?? "CLEAN"} dot />
                   <span className="text-xs text-slate-500 tabular-nums">
                     ₹{selected.roomType.baseRate.toLocaleString("en-IN")}/night
                   </span>
@@ -294,35 +265,22 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
                 </button>
               )}
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  handleRoomPatch(
-                    selected.id,
-                    { cleanlinessStatus: "CLEAN" },
-                    `Room ${selected.number} marked as Clean`
-                  )
-                }
-                className="flex items-center justify-center gap-1.5 border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 py-2 rounded-lg font-medium"
-              >
-                <CheckCircle2 size={14} /> Mark Clean
-              </button>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  handleRoomPatch(
-                    selected.id,
-                    { cleanlinessStatus: "DIRTY" },
-                    `Room ${selected.number} marked as Dirty`
-                  )
-                }
-                className="flex items-center justify-center gap-1.5 border border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 py-2 rounded-lg font-medium"
-              >
-                <Sparkles size={14} /> Mark Dirty
-              </button>
+              {selected.status !== "AVAILABLE" && selected.status !== "OCCUPIED" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    handleRoomPatch(
+                      selected.id,
+                      { status: "AVAILABLE", cleanlinessStatus: "CLEAN" },
+                      `Room ${selected.number} marked Available`
+                    )
+                  }
+                  className="col-span-2 flex items-center justify-center gap-1.5 border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 py-2 rounded-lg font-medium"
+                >
+                  <CheckCircle2 size={14} /> Mark Available
+                </button>
+              )}
 
               {selected.status !== "OUT_OF_ORDER" && selected.status !== "OCCUPIED" && (
                 <button

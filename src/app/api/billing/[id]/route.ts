@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { PaymentSchema } from "@/lib/validators/schemas";
-import { financialYear } from "@/lib/utils/gst";
+import { amountInWords, financialYear } from "@/lib/utils/gst";
 
 export async function GET(
   _req: NextRequest,
@@ -32,6 +32,163 @@ export async function GET(
 
   if (!invoice) return NextResponse.json({ message: "Invoice not found" }, { status: 404 });
   return NextResponse.json(invoice);
+}
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  if (session.user.role === "HOUSEKEEPING" || session.user.role === "ACCOUNTANT") {
+    return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+  }
+
+  const { id } = await params;
+  const body = await req.json();
+
+  const existing = await prisma.invoice.findUnique({ where: { id } });
+  if (!existing) return NextResponse.json({ message: "Invoice not found" }, { status: 404 });
+
+  const rawLines = Array.isArray(body.lineItems) ? body.lineItems : null;
+  if (rawLines && rawLines.length === 0) {
+    return NextResponse.json({ message: "Invoice must have at least one line item" }, { status: 400 });
+  }
+
+  const preparedLines = rawLines
+    ? rawLines.map((l: any, idx: number) => ({
+        slNo: idx + 1,
+        description: String(l.description || "Item"),
+        quantity: Number(l.quantity ?? 1),
+        unitRate: Number(l.unitRate ?? 0),
+        amount: Number(l.amount ?? Number(l.quantity ?? 1) * Number(l.unitRate ?? 0)),
+        gstRatePercent: Number(l.gstRatePercent ?? 5),
+        cgst: Number(l.cgst ?? 0),
+        sgst: Number(l.sgst ?? 0),
+        igst: Number(l.igst ?? 0),
+      }))
+    : null;
+
+  const taxableAmount =
+    body.taxableAmount !== undefined
+      ? Number(body.taxableAmount)
+      : preparedLines
+      ? preparedLines.reduce((s: number, l: any) => s + l.amount, 0)
+      : Number(existing.taxableAmount);
+
+  const cgstAmount =
+    body.cgstAmount !== undefined ? Number(body.cgstAmount) : Number(existing.cgstAmount);
+  const sgstAmount =
+    body.sgstAmount !== undefined ? Number(body.sgstAmount) : Number(existing.sgstAmount);
+  const igstAmount =
+    body.igstAmount !== undefined ? Number(body.igstAmount) : Number(existing.igstAmount);
+  const totalGst =
+    body.totalGst !== undefined
+      ? Number(body.totalGst)
+      : Math.round((cgstAmount + sgstAmount + igstAmount) * 100) / 100;
+  const grandTotal =
+    body.grandTotal !== undefined
+      ? Number(body.grandTotal)
+      : Math.round((taxableAmount + totalGst) * 100) / 100;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (preparedLines) {
+      await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
+    }
+
+    return tx.invoice.update({
+      where: { id },
+      data: {
+        invoiceNumber: body.invoiceNumber?.trim() || existing.invoiceNumber,
+        invoiceDate: body.invoiceDate ? new Date(body.invoiceDate) : existing.invoiceDate,
+        invoiceType: body.invoiceType ?? existing.invoiceType,
+        placeOfSupply: body.placeOfSupply ?? existing.placeOfSupply,
+        reverseCharge:
+          body.reverseCharge !== undefined ? Boolean(body.reverseCharge) : existing.reverseCharge,
+        guestName: body.guestName ?? existing.guestName,
+        guestMobile: body.guestMobile ?? existing.guestMobile,
+        guestAddress: body.guestAddress !== undefined ? body.guestAddress : existing.guestAddress,
+        guestGstin: body.guestGstin !== undefined ? body.guestGstin || null : existing.guestGstin,
+        stayDetailsJson:
+          body.stayDetails !== undefined
+            ? JSON.stringify(body.stayDetails)
+            : existing.stayDetailsJson,
+        paymentDetailsJson:
+          body.paymentDetails !== undefined
+            ? JSON.stringify(body.paymentDetails)
+            : existing.paymentDetailsJson,
+        taxableAmount,
+        cgstAmount,
+        sgstAmount,
+        igstAmount,
+        totalGst,
+        grandTotal,
+        amountInWords: body.amountInWords?.trim() || amountInWords(grandTotal),
+        paymentStatus: body.paymentStatus ?? existing.paymentStatus,
+        ...(preparedLines
+          ? {
+              lineItems: {
+                create: preparedLines,
+              },
+            }
+          : {}),
+      },
+      include: {
+        lineItems: { orderBy: { slNo: "asc" } },
+        payments: { orderBy: { paidAt: "desc" } },
+        creditNotes: true,
+        reservation: {
+          include: { guest: true, room: { include: { roomType: true } } },
+        },
+      },
+    });
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      userId: session.user.id,
+      action: "INVOICE_EDITED",
+      entity: "Invoice",
+      entityId: id,
+      meta: JSON.stringify({ invoiceNumber: updated.invoiceNumber, grandTotal }),
+    },
+  });
+
+  return NextResponse.json(updated);
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  if (!["ADMIN", "MANAGER"].includes(session.user.role)) {
+    return NextResponse.json({ message: "Only Admin or Manager can delete invoices" }, { status: 403 });
+  }
+
+  const { id } = await params;
+  const existing = await prisma.invoice.findUnique({ where: { id } });
+  if (!existing) return NextResponse.json({ message: "Invoice not found" }, { status: 404 });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
+    await tx.payment.deleteMany({ where: { invoiceId: id } });
+    await tx.creditNote.deleteMany({ where: { invoiceId: id } });
+    await tx.invoice.delete({ where: { id } });
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      userId: session.user.id,
+      action: "INVOICE_DELETED",
+      entity: "Invoice",
+      entityId: id,
+      meta: JSON.stringify({ invoiceNumber: existing.invoiceNumber }),
+    },
+  });
+
+  return NextResponse.json({ ok: true });
 }
 
 export async function POST(
@@ -98,7 +255,6 @@ export async function POST(
     return NextResponse.json(cn, { status: 201 });
   }
 
-  // Default: record a payment
   let parsed;
   try {
     parsed = PaymentSchema.parse({ ...body, invoiceId: id });

@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { FileText, Download, Plus, IndianRupee, Printer, X } from "lucide-react";
+import { FileText, Download, Plus, IndianRupee, Printer, X, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import InvoicePDF from "@/components/billing/InvoicePDF";
+import { InvoiceEditorModal } from "@/components/billing/InvoiceEditorModal";
 import { DataTable, DataColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
@@ -25,6 +26,7 @@ function BillingContent() {
   const [loading, setLoading] = useState(true);
 
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
+  const [editingInvoice, setEditingInvoice] = useState<any | "NEW" | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedResId, setSelectedResId] = useState("");
   const [payInvoice, setPayInvoice] = useState<any>(null);
@@ -97,6 +99,18 @@ function BillingContent() {
     load();
   };
 
+  const handleDeleteInvoice = async (inv: any) => {
+    const res = await fetch(`/api/billing/${inv.id}`, { method: "DELETE" });
+    const j = await res.json();
+    if (!res.ok) {
+      toast.error(j.message ?? "Delete failed");
+      return;
+    }
+    toast.success(`Deleted invoice ${inv.invoiceNumber}`);
+    if (selectedInvoice?.id === inv.id) setSelectedInvoice(null);
+    load();
+  };
+
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payInvoice) return;
@@ -149,7 +163,7 @@ function BillingContent() {
       <html>
         <head>
           <title>Tax Invoice - ${selectedInvoice?.invoiceNumber}</title>
-          <style>body { margin: 0; padding: 16px; background: #fff; } @media print { body { padding: 0; } }</style>
+          <style>body { margin: 0; padding: 12px; background: #fff; } @media print { body { padding: 0; } }</style>
         </head>
         <body>${el.outerHTML}</body>
       </html>
@@ -193,8 +207,8 @@ function BillingContent() {
       header: "Room / Stay",
       render: (inv) => (
         <span className="text-xs text-slate-700">
-          <strong className="tabular-nums">{inv.reservation?.room?.number ?? "—"}</strong> ·{" "}
-          {inv.reservation?.totalNights ?? "—"}N
+          <strong className="tabular-nums">{inv.reservation?.room?.number ?? "Custom"}</strong>
+          {inv.reservation?.totalNights ? ` · ${inv.reservation.totalNights}N` : ""}
         </span>
       ),
     },
@@ -233,16 +247,26 @@ function BillingContent() {
         const paidSum = (inv.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
         const balance = Math.max(0, Number(inv.grandTotal) - paidSum);
         return (
-          <div className="flex justify-end gap-3 text-xs">
+          <div className="flex justify-end gap-2.5 text-xs">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setSelectedInvoice(inv);
               }}
-              className="text-navy-700 hover:underline flex items-center gap-1 font-semibold"
+              className="text-navy-700 hover:underline inline-flex items-center gap-1 font-semibold"
             >
-              <FileText size={12} /> Folio / PDF
+              <FileText size={12} /> View
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingInvoice(inv);
+              }}
+              className="text-slate-700 hover:text-navy-700 hover:underline inline-flex items-center gap-1 font-semibold"
+            >
+              <Pencil size={12} /> Edit
             </button>
             {balance > 0 && inv.paymentStatus !== "PAID" && (
               <button
@@ -254,11 +278,22 @@ function BillingContent() {
                   setPayMode("UPI");
                   setTxnId("");
                 }}
-                className="text-emerald-700 hover:underline flex items-center gap-1 font-semibold"
+                className="text-emerald-700 hover:underline inline-flex items-center gap-1 font-semibold"
               >
-                <IndianRupee size={12} /> Collect
+                <IndianRupee size={12} /> Pay
               </button>
             )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDeleteInvoice(inv);
+              }}
+              className="text-rose-600 hover:underline inline-flex items-center gap-1"
+              title="Delete Invoice"
+            >
+              <Trash2 size={12} />
+            </button>
           </div>
         );
       },
@@ -295,14 +330,21 @@ function BillingContent() {
     <div className="space-y-5 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl font-bold text-slate-900">Billing &amp; Folios</h1>
+          <h1 className="font-serif text-2xl font-bold text-slate-900">Billing &amp; Tax Invoices</h1>
           <p className="text-slate-500 text-sm">
-            GST-compliant tax invoices with itemized charges, taxes, and payment tracking
+            Auto-generated and editable GST tax invoices matching The Royal Heritage template
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" onClick={handleExportExcel} className="btn-secondary text-xs">
             <Download size={14} /> Export Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingInvoice("NEW")}
+            className="btn-secondary text-xs"
+          >
+            <Pencil size={13} /> Custom Invoice
           </button>
           <button
             type="button"
@@ -312,7 +354,7 @@ function BillingContent() {
             }}
             className="btn-primary text-xs"
           >
-            <Plus size={14} /> Generate Invoice
+            <Plus size={14} /> From Reservation
           </button>
         </div>
       </div>
@@ -367,28 +409,25 @@ function BillingContent() {
           loading={loading}
           onRowClick={(inv) => setSelectedInvoice(inv)}
           emptyTitle="No invoices found"
-          emptyDescription="Generate a GST tax invoice after checking in or checking out a reservation."
-          emptyActionLabel="+ Generate Invoice"
-          onEmptyAction={() => {
-            setSelectedResId(unbilled[0]?.id ?? "");
-            setShowCreateModal(true);
-          }}
+          emptyDescription="Create a custom invoice or generate one directly from an active reservation."
+          emptyActionLabel="+ Create Custom Invoice"
+          onEmptyAction={() => setEditingInvoice("NEW")}
         />
       )}
 
-      {/* Generate Invoice Modal */}
+      {/* Generate from Reservation Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <form onSubmit={handleGenerateInvoice} className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-serif text-lg text-slate-900 font-bold">Issue Tax Invoice</h3>
+              <h3 className="font-serif text-lg text-slate-900 font-bold">Issue Tax Invoice from Stay</h3>
               <button type="button" onClick={() => setShowCreateModal(false)} className="p-1 hover:bg-slate-100 rounded-lg">
                 <X size={18} />
               </button>
             </div>
             {unbilled.length === 0 ? (
               <p className="text-sm text-slate-500 py-4">
-                All active or checked-out reservations already have invoices issued.
+                All active or checked-out reservations already have invoices. Use <strong>Custom Invoice</strong> to create a standalone bill anytime.
               </p>
             ) : (
               <div>
@@ -481,20 +520,30 @@ function BillingContent() {
         </div>
       )}
 
-      {/* Invoice Folio & Print Preview Modal */}
+      {/* Invoice Preview Modal with Direct Edit Button */}
       {selectedInvoice && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col">
             <div className="flex items-center justify-between p-4 border-b border-slate-200">
               <div>
                 <h3 className="font-serif text-lg text-slate-900 font-bold">
-                  Folio &amp; Tax Invoice · {selectedInvoice.invoiceNumber}
+                  Tax Invoice · {selectedInvoice.invoiceNumber}
                 </h3>
                 <p className="text-xs text-slate-500 tabular-nums">
-                  Taxable ₹{Number(selectedInvoice.taxableAmount).toLocaleString("en-IN")} · GST ₹{Number(selectedInvoice.totalGst).toLocaleString("en-IN")} · Total ₹{Number(selectedInvoice.grandTotal).toLocaleString("en-IN")}
+                  Taxable ₹{Number(selectedInvoice.taxableAmount).toLocaleString("en-IN")} · GST ₹{Number(selectedInvoice.totalGst).toLocaleString("en-IN")} · Grand Total ₹{Number(selectedInvoice.grandTotal).toLocaleString("en-IN")}
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingInvoice(selectedInvoice);
+                    setSelectedInvoice(null);
+                  }}
+                  className="btn-secondary text-xs"
+                >
+                  <Pencil size={13} /> Edit Numbers / Items
+                </button>
                 <button type="button" onClick={handlePrintInvoice} className="btn-primary text-xs">
                   <Printer size={14} /> Print / Save PDF
                 </button>
@@ -508,6 +557,19 @@ function BillingContent() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Full Invoice Editor Modal */}
+      {editingInvoice && (
+        <InvoiceEditorModal
+          invoice={editingInvoice === "NEW" ? null : editingInvoice}
+          onClose={() => setEditingInvoice(null)}
+          onSaved={(saved) => {
+            setEditingInvoice(null);
+            setSelectedInvoice(saved);
+            load();
+          }}
+        />
       )}
     </div>
   );
