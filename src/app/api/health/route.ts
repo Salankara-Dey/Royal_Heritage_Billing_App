@@ -32,8 +32,11 @@ export async function GET() {
     service: "The Royal Heritage HMS",
     database: {
       connected: true,
+      schemaReady: db.schemaReady,
+      hasUsers: db.hasUsers,
       provider: db.provider,
       latencyMs: db.latencyMs,
+      code: db.code,
     },
     security,
     timestamp: new Date().toISOString(),

@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { LoginSchema } from "@/lib/validators/schemas";
-import { prisma, withDbRetry } from "@/lib/db/prisma";
+import { prisma, withDbRetry, isTransientDbError } from "@/lib/db/prisma";
 import { createSession, revokeCurrentSession, Role } from "@/lib/auth/session";
 import { verifyTotpCode } from "@/lib/auth/totp";
 import { decryptText } from "@/lib/security/crypto";
@@ -122,31 +122,30 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const [, session] = await Promise.all([
-      withDbRetry(() =>
-        prisma.user.update({
-          where: { id: user.id },
-          data: {
-            failedLoginCount: 0,
-            lockedUntil: null,
-            lastLoginAt: new Date(),
-            lastLoginIp: ip,
-          },
-        })
-      ),
-      createSession(
-        {
-          id: user.id,
-          username: user.username,
-          name: user.name,
-          email: user.email,
-          role: user.role as Role,
-          mustChangePassword: user.mustChangePassword,
+    await withDbRetry(() =>
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: 0,
+          lockedUntil: null,
+          lastLoginAt: new Date(),
+          lastLoginIp: ip,
         },
-        ip,
-        userAgent
-      ),
-    ]);
+      })
+    );
+
+    const session = await createSession(
+      {
+        id: user.id,
+        username: user.username,
+        name: user.name,
+        email: user.email,
+        role: user.role as Role,
+        mustChangePassword: user.mustChangePassword,
+      },
+      ip,
+      userAgent
+    );
 
     // Non-blocking audit log write so login completes immediately
     prisma.auditLog
@@ -182,13 +181,38 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (err) {
-    console.error("[Auth Login Error]:", err);
+    const e = err as { code?: string; name?: string; message?: string };
+    console.error("[Auth Login Error]:", e?.code ?? e?.name, e?.message);
+
+    if (e?.code === "P2021" || e?.code === "P2022") {
+      return NextResponse.json(
+        {
+          message: `Database tables/columns are missing on this environment (${e.code}). Run prisma db push & seed against this database.`,
+          code: e.code,
+          retryable: false,
+        },
+        { status: 500 }
+      );
+    }
+
+    if (isTransientDbError(err)) {
+      return NextResponse.json(
+        {
+          message: "Database connection timed out while signing in. Please try again in a moment.",
+          code: e?.code ?? "DB_CONN",
+          retryable: true,
+        },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       {
-        message: "Database connection issue while signing in. Please try again in a moment.",
-        retryable: true,
+        message: `Sign-in failed (${e?.code || e?.name || "AUTH_ERROR"}). Please try again or check database setup.`,
+        code: e?.code || e?.name || "AUTH_ERROR",
+        retryable: false,
       },
-      { status: 503 }
+      { status: 500 }
     );
   }
 }

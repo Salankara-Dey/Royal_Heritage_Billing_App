@@ -73,25 +73,50 @@ export function getDbProviderLabel(): "postgresql" | "sqlite" {
 
 export async function checkDbConnection(): Promise<{
   connected: boolean;
+  schemaReady: boolean;
+  hasUsers: boolean;
   latencyMs: number;
   provider: "postgresql" | "sqlite";
   error?: string;
+  code?: string;
 }> {
   const start = Date.now();
   const provider = getDbProviderLabel();
   try {
     await withDbRetry(() => prisma.$queryRaw`SELECT 1`, 2, 120);
+  } catch (err) {
+    const e = err as { code?: string; message?: string };
+    const msg = e?.message || "Database connection failed";
+    return {
+      connected: false,
+      schemaReady: false,
+      hasUsers: false,
+      latencyMs: Date.now() - start,
+      provider,
+      code: e?.code,
+      error: msg.split("\n")[0]?.slice(0, 160),
+    };
+  }
+
+  try {
+    const userCount = await prisma.user.count();
     return {
       connected: true,
+      schemaReady: true,
+      hasUsers: userCount > 0,
       latencyMs: Date.now() - start,
       provider,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Database connection failed";
+    const e = err as { code?: string; message?: string };
+    const msg = e?.message || "Database schema not initialized";
     return {
-      connected: false,
+      connected: true,
+      schemaReady: false,
+      hasUsers: false,
       latencyMs: Date.now() - start,
       provider,
+      code: e?.code,
       error: msg.split("\n")[0]?.slice(0, 160),
     };
   }

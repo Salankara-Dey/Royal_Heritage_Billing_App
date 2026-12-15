@@ -32,14 +32,26 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [requireTotp, setRequireTotp]   = useState(false);
   const [loading, setLoading]           = useState(false);
-  const [dbReady, setDbReady]           = useState<"checking" | "ready" | "reconnecting">("checking");
+  const [dbReady, setDbReady]           = useState<"checking" | "ready" | "schema_error" | "no_users" | "reconnecting">("checking");
 
   // Warm up database connection on mount so serverless DB wake-up finishes before login submit
   const checkServerHealth = useCallback(async () => {
     setDbReady("checking");
     try {
-      const { res } = await apiFetchJson("/api/health", { cache: "no-store" }, { retries: 2, timeoutMs: 8000, redirectOnUnauthorized: false });
-      setDbReady(res.ok ? "ready" : "reconnecting");
+      const { res, data } = await apiFetchJson<any>("/api/health", { cache: "no-store" }, { retries: 2, timeoutMs: 8000, redirectOnUnauthorized: false });
+      if (!res.ok) {
+        setDbReady("reconnecting");
+        return;
+      }
+      if (data?.database?.schemaReady === false) {
+        setDbReady("schema_error");
+        return;
+      }
+      if (data?.database?.hasUsers === false) {
+        setDbReady("no_users");
+        return;
+      }
+      setDbReady("ready");
     } catch {
       setDbReady("reconnecting");
     }
@@ -305,6 +317,14 @@ export default function LoginPage() {
                       <Loader2 size={12} className="animate-spin text-amber-600" />
                       Connecting to database…
                     </>
+                  ) : dbReady === "schema_error" ? (
+                    <span className="text-rose-600 font-medium">
+                      Schema sync needed (run db:push)
+                    </span>
+                  ) : dbReady === "no_users" ? (
+                    <span className="text-amber-700 font-medium">
+                      No staff users seeded (run db:seed)
+                    </span>
                   ) : (
                     <button
                       type="button"
