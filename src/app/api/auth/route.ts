@@ -6,6 +6,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { LoginSchema } from "@/lib/validators/schemas";
 import { prisma, withDbRetry, isTransientDbError } from "@/lib/db/prisma";
+import { ensureInitialSeed } from "@/lib/db/bootstrap";
 import { createSession, revokeCurrentSession, Role } from "@/lib/auth/session";
 import { verifyTotpCode } from "@/lib/auth/totp";
 import { decryptText } from "@/lib/security/crypto";
@@ -39,6 +40,8 @@ export async function POST(req: NextRequest) {
   const userAgent = req.headers.get("user-agent") ?? undefined;
 
   try {
+    await ensureInitialSeed();
+
     const user = await withDbRetry(() =>
       prisma.user.findFirst({
         where: {

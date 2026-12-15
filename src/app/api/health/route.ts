@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server";
 import { checkDbConnection } from "@/lib/db/prisma";
+import { ensureInitialSeed } from "@/lib/db/bootstrap";
 import { getKeyConfigurationStatus } from "@/lib/security/crypto";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const db = await checkDbConnection();
+  let db = await checkDbConnection();
+
+  // Auto-seed once on first boot if tables are ready but empty
+  if (db.connected && db.schemaReady && !db.hasUsers) {
+    await ensureInitialSeed().catch((err) => {
+      console.error("[Health Auto-Seed Error]:", err);
+    });
+    db = await checkDbConnection();
+  }
+
   const security = getKeyConfigurationStatus();
 
   if (!db.connected) {
