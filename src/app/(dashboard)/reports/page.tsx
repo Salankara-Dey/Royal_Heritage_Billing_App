@@ -4,6 +4,7 @@ import { useState } from "react";
 import { FileDown, Eye, Loader2, X } from "lucide-react";
 import { format, startOfWeek, startOfMonth, startOfQuarter } from "date-fns";
 import { toast } from "sonner";
+import { apiFetchJson } from "@/lib/net/api-fetch";
 
 const REPORTS = [
   { id: "daily-occupancy",     title: "Daily Occupancy Report", desc: "Room-wise occupancy for any date range", icon: "🏨" },
@@ -32,9 +33,11 @@ export default function ReportsPage() {
   };
 
   const fetchReport = async (id: string) => {
-    const res = await fetch(`/api/reports?type=${id}&from=${from}&to=${to}`, { cache: "no-store" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.message ?? "Failed to generate report");
+    const { res, data } = await apiFetchJson<any>(
+      `/api/reports?type=${id}&from=${from}&to=${to}`,
+      { cache: "no-store" }
+    );
+    if (!res.ok) throw new Error(data?.message ?? "Failed to generate report");
     return data;
   };
 

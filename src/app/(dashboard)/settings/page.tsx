@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Shield, KeyRound, Download, UserPlus, Loader2 } from "lucide-react";
+import { Shield, KeyRound, Download, UserPlus, Loader2, ShieldCheck, Database, RefreshCw } from "lucide-react";
+import { apiFetchJson } from "@/lib/net/api-fetch";
 
 const TABS = [
   { id: "hotel",    label: "Hotel Profile" },
@@ -44,12 +45,15 @@ function SettingsContent() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/settings", { cache: "no-store" });
-      if (res.ok) {
-        const d = await res.json();
+      const { res, data: d } = await apiFetchJson<any>("/api/settings", { cache: "no-store" });
+      if (res.ok && d) {
         setData(d);
         setSettingsForm(d.settings ?? {});
+      } else {
+        toast.error(d?.message ?? "Could not load settings");
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Network error loading settings");
     } finally {
       setLoading(false);
     }
@@ -458,6 +462,58 @@ function SettingsContent() {
 
           {tab === "security" && (
             <div className="space-y-6">
+              {/* Connection & Persistent Key Diagnostics */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-semibold text-navy-700 text-sm flex items-center gap-2">
+                    <Database size={15} /> Persistent Connection &amp; Key Management Status
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={load}
+                    className="text-xs font-medium text-navy-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    <RefreshCw size={12} /> Re-verify
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="bg-white rounded-lg border border-slate-200 p-3">
+                    <div className="text-slate-500">Database Connection</div>
+                    <div className="mt-1 font-semibold flex items-center gap-1.5 text-slate-900">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          data?.systemStatus?.database?.connected ? "bg-emerald-500" : "bg-rose-500"
+                        }`}
+                      />
+                      {data?.systemStatus?.database?.connected ? "Connected (Auto-Persisted)" : "Reconnecting"}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                      Provider: {data?.systemStatus?.database?.provider ?? "unknown"} · {data?.systemStatus?.database?.latencyMs ?? 0} ms
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-lg border border-slate-200 p-3">
+                    <div className="text-slate-500">Authentication Signing Key</div>
+                    <div className="mt-1 font-semibold flex items-center gap-1.5 text-slate-900">
+                      <ShieldCheck size={14} className={data?.systemStatus?.security?.authSecretPersisted ? "text-emerald-600" : "text-amber-600"} />
+                      {data?.systemStatus?.security?.authSecretPersisted ? "Persisted (256-bit HS256)" : "Environment Fallback"}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      Reused across logins &amp; restarts
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-lg border border-slate-200 p-3">
+                    <div className="text-slate-500">AES-256-GCM Encryption Key</div>
+                    <div className="mt-1 font-semibold flex items-center gap-1.5 text-slate-900">
+                      <ShieldCheck size={14} className={data?.systemStatus?.security?.encryptionKeyPersisted ? "text-emerald-600" : "text-amber-600"} />
+                      {data?.systemStatus?.security?.encryptionKeyPersisted ? "Persisted (HKDF-SHA256)" : "Environment Fallback"}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 font-mono">
+                      Key ID: {data?.systemStatus?.security?.keyFingerprint ?? "—"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Change password */}
               <form onSubmit={handleChangePassword} className="space-y-3 border-b pb-6">
                 <h2 className="font-semibold text-navy-700 flex items-center gap-2">

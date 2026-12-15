@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { GuestSchema } from "@/lib/validators/schemas";
 import { encryptText } from "@/lib/security/crypto";
+import { getGuestsData } from "@/lib/data/hms";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -15,49 +18,8 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q") ?? "";
 
-  const guests = await prisma.guest.findMany({
-    where: {
-      isActive: true,
-      OR: q
-        ? [
-            { name:   { contains: q } },
-            { mobile: { contains: q } },
-            { email:  { contains: q } },
-          ]
-        : undefined,
-    },
-    select: {
-      id: true,
-      name: true,
-      mobile: true,
-      email: true,
-      address: true,
-      city: true,
-      state: true,
-      pincode: true,
-      nationality: true,
-      guestType: true,
-      idType: true,
-      consentGiven: true,
-      createdAt: true,
-      reservations: {
-        select: { checkInDate: true },
-        orderBy: { checkInDate: "desc" },
-        take: 1,
-      },
-      _count: { select: { reservations: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
-
-  return NextResponse.json(
-    guests.map((g) => ({
-      ...g,
-      totalStays: g._count.reservations,
-      lastStay: g.reservations[0]?.checkInDate ?? null,
-    }))
-  );
+  const guests = await getGuestsData(q);
+  return NextResponse.json(guests);
 }
 
 export async function POST(req: NextRequest) {

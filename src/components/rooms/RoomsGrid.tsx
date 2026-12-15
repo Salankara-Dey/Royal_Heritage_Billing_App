@@ -6,9 +6,10 @@ import { BedDouble, Info } from "lucide-react";
 import { useRoomFilterStore } from "@/store";
 import { DataTable, DataColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { apiFetchJson } from "@/lib/net/api-fetch";
 import type { RoomStatus } from "@/types";
 
-interface ApiRoom {
+export interface ApiRoom {
   id: string;
   number: string;
   floor: number;
@@ -23,24 +24,33 @@ interface ApiRoom {
   };
 }
 
-export default function RoomsGrid() {
-  const [rooms, setRooms] = useState<ApiRoom[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function RoomsGrid({ initialRooms }: { initialRooms?: ApiRoom[] }) {
+  const [rooms, setRooms] = useState<ApiRoom[]>(initialRooms ?? []);
+  const [loading, setLoading] = useState(initialRooms === undefined);
   const { statusFilter, floorFilter, typeFilter } = useRoomFilterStore();
+
+  useEffect(() => {
+    if (initialRooms) {
+      setRooms(initialRooms);
+      setLoading(false);
+    }
+  }, [initialRooms]);
 
   const fetchRooms = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/rooms", { cache: "no-store" });
-      if (res.ok) setRooms(await res.json());
+      const { res, data } = await apiFetchJson<ApiRoom[]>("/api/rooms", { cache: "no-store" });
+      if (res.ok && Array.isArray(data)) setRooms(data);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchRooms();
-  }, [fetchRooms]);
+    if (initialRooms === undefined) {
+      fetchRooms();
+    }
+  }, [initialRooms, fetchRooms]);
 
   const filtered = rooms.filter((r) => {
     if (statusFilter !== "ALL" && r.status !== statusFilter) return false;

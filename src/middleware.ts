@@ -14,9 +14,17 @@ export async function middleware(request: NextRequest) {
   const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
   if (isPublic) return NextResponse.next();
 
+  const isApi = pathname.startsWith("/api/");
+
   // Check for session cookie
   const sessionCookie = request.cookies.get("rh_session");
   if (!sessionCookie?.value) {
+    if (isApi) {
+      return NextResponse.json(
+        { message: "Session expired or unauthorized. Please sign in again." },
+        { status: 401 }
+      );
+    }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("from", pathname);
     return NextResponse.redirect(loginUrl);
@@ -26,6 +34,14 @@ export async function middleware(request: NextRequest) {
   try {
     await jwtVerify(sessionCookie.value, getJwtSecretBytes());
   } catch {
+    if (isApi) {
+      const res = NextResponse.json(
+        { message: "Invalid or expired session. Please sign in again." },
+        { status: 401 }
+      );
+      res.cookies.delete("rh_session");
+      return res;
+    }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("from", pathname);
     const res = NextResponse.redirect(loginUrl);

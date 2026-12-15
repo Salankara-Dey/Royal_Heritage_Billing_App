@@ -3,23 +3,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { RoomSchema } from "@/lib/validators/schemas";
+import { getRoomsData } from "@/lib/data/hms";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
-  const floor  = searchParams.get("floor");
-  const status = searchParams.get("status");
+  const floorRaw = searchParams.get("floor");
+  const status = searchParams.get("status") || undefined;
 
-  const rooms = await prisma.room.findMany({
-    where: {
-      isActive: true,
-      ...(floor  ? { floor: parseInt(floor) } : {}),
-      ...(status ? { status: status as any }  : {}),
-    },
-    include: { roomType: true },
-    orderBy: [{ floor: "asc" }, { number: "asc" }],
+  const rooms = await getRoomsData({
+    floor: floorRaw ? parseInt(floorRaw, 10) : undefined,
+    status,
   });
 
   return NextResponse.json(rooms);

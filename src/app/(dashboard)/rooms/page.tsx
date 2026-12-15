@@ -1,12 +1,16 @@
 // Rooms management page
 import { Metadata } from "next";
 import Link from "next/link";
-import RoomsGrid from "@/components/rooms/RoomsGrid";
+import RoomsGrid, { ApiRoom } from "@/components/rooms/RoomsGrid";
 import RoomFilters from "@/components/rooms/RoomFilters";
+import { getRoomsData } from "@/lib/data/hms";
 
 export const metadata: Metadata = { title: "Rooms" };
+export const dynamic = "force-dynamic";
 
-export default function RoomsPage() {
+export default async function RoomsPage() {
+  const rooms = (await getRoomsData()) as unknown as ApiRoom[];
+
   return (
     <div className="space-y-5 animate-fade-in">
       <div className="flex items-center justify-between">
@@ -27,7 +31,7 @@ export default function RoomsPage() {
       </div>
 
       <RoomFilters />
-      <RoomsGrid />
+      <RoomsGrid initialRooms={rooms} />
     </div>
   );
 }

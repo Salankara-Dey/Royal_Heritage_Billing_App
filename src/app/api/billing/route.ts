@@ -8,6 +8,9 @@ import {
   financialYear,
   amountInWords,
 } from "@/lib/utils/gst";
+import { getBillingData } from "@/lib/data/hms";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -21,55 +24,8 @@ export async function GET(req: NextRequest) {
   const from   = searchParams.get("from");
   const to     = searchParams.get("to");
 
-  const [invoices, unbilledReservations, creditNotes] = await Promise.all([
-    prisma.invoice.findMany({
-      where: {
-        ...(status && status !== "ALL" ? { paymentStatus: status } : {}),
-        ...(from || to
-          ? {
-              invoiceDate: {
-                ...(from ? { gte: new Date(from) } : {}),
-                ...(to   ? { lte: new Date(to)   } : {}),
-              },
-            }
-          : {}),
-      },
-      include: {
-        lineItems: { orderBy: { slNo: "asc" } },
-        payments: { orderBy: { paidAt: "desc" } },
-        creditNotes: true,
-        reservation: {
-          include: {
-            guest: true,
-            room: { include: { roomType: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-    }),
-    prisma.reservation.findMany({
-      where: {
-        invoice: null,
-        status: { in: ["CHECKED_IN", "CHECKED_OUT", "CONFIRMED"] },
-      },
-      include: {
-        guest: { select: { name: true, mobile: true } },
-        room: { include: { roomType: true } },
-        charges: true,
-      },
-      orderBy: { checkInDate: "desc" },
-    }),
-    prisma.creditNote.findMany({
-      include: {
-        invoice: { select: { invoiceNumber: true, guestName: true } },
-      },
-      orderBy: { issuedAt: "desc" },
-      take: 100,
-    }),
-  ]);
-
-  return NextResponse.json({ invoices, unbilledReservations, creditNotes });
+  const data = await getBillingData({ status, from, to });
+  return NextResponse.json(data);
 }
 
 export async function POST(req: NextRequest) {

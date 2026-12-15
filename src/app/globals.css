@@ -1,29 +1,35 @@
+/* Hallmark · checked: 2026-12-16 · genre: modern-minimal (inferred) · shape: app screen
+ * floor: 0 FAIL · fixed: focus-visible, transition-all, overflow-x:clip, reduced-motion, tracked-caps labels
+ * built: the project · redesign: polish · v2.0.0 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background:           210 40% 98%;  /* crisp slate-50 */
-    --foreground:           222 47% 11%;  /* slate-900 */
-    --card:                 0 0% 100%;
-    --card-foreground:      222 47% 11%;
-    --popover:              0 0% 100%;
-    --popover-foreground:   222 47% 11%;
-    --primary:              226 59% 26%;  /* Deep Royal Navy */
-    --primary-foreground:   0 0% 100%;
-    --secondary:            43 80% 46%;   /* Heritage Gold */
-    --secondary-foreground: 0 0% 100%;
-    --muted:                210 40% 96%;
-    --muted-foreground:     215 16% 47%;
-    --accent:               210 40% 95%;
-    --accent-foreground:    222 47% 11%;
-    --destructive:          0 72% 51%;
+    --background:             210 40% 98%;  /* crisp slate-50 */
+    --foreground:             222 47% 11%;  /* slate-900 */
+    --card:                   0 0% 100%;
+    --card-foreground:        222 47% 11%;
+    --popover:                0 0% 100%;
+    --popover-foreground:     222 47% 11%;
+    --primary:                226 59% 26%;  /* Deep Royal Navy */
+    --primary-foreground:     0 0% 100%;
+    --secondary:              43 80% 46%;   /* Heritage Gold */
+    --secondary-foreground:   0 0% 100%;
+    --muted:                  210 40% 96%;
+    --muted-foreground:       215 16% 47%;
+    --accent:                 210 40% 95%;
+    --accent-foreground:      222 47% 11%;
+    --destructive:            0 72% 51%;
     --destructive-foreground: 0 0% 100%;
-    --border:               214 32% 91%;  /* slate-200 */
-    --input:                214 32% 91%;
-    --ring:                 226 59% 26%;
-    --radius:               0.625rem;
+    --border:                 214 32% 91%;
+    --input:                  214 32% 91%;
+    --ring:                   226 59% 26%;
+    --radius:                 0.75rem;
+    --dur-micro:              120ms;
+    --dur-short:              200ms;
+    --ease-out:               cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   * {
@@ -31,13 +37,48 @@
     box-sizing: border-box;
   }
 
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   body {
     @apply bg-slate-50 text-slate-900 font-sans antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    caret-color: hsl(var(--primary));
+    scrollbar-color: hsl(215 20% 75%) transparent;
+  }
+
+  ::selection {
+    background-color: hsl(var(--primary) / 0.16);
+    color: hsl(var(--foreground));
   }
 
   h1, h2, h3 {
     @apply font-serif tracking-tight;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+
+  /* Instant high-contrast focus ring (Hallmark Floor 15 & 26a) */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 
   /* Scrollbar */
@@ -53,24 +94,30 @@
 }
 
 @layer components {
-  /* Form elements */
+  /* Form elements — sentence-case labels, matched 38px control height */
   .form-label {
-    @apply block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5;
+    @apply block text-xs font-medium text-slate-600 mb-1.5;
   }
   .form-input {
-    @apply w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white
-           placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-navy-500/20 focus:border-navy-500 transition-colors;
+    @apply w-full min-h-[38px] border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white
+           placeholder:text-slate-400 transition-colors;
+  }
+  .form-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .form-error {
     @apply text-rose-600 text-xs mt-1 font-medium;
   }
   .btn-primary {
-    @apply bg-navy-700 hover:bg-navy-800 text-white rounded-lg px-4 py-2 text-sm font-medium
-           shadow-sm transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2;
+    @apply min-h-[36px] bg-navy-700 hover:bg-navy-800 active:translate-y-px text-white rounded-lg px-4 py-2 text-sm font-medium
+           shadow-sm transition-[background-color,transform] duration-150 disabled:opacity-55 disabled:cursor-not-allowed
+           inline-flex items-center justify-center gap-2 whitespace-nowrap;
   }
   .btn-secondary {
-    @apply bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg px-4 py-2 text-sm font-medium
-           shadow-sm transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2;
+    @apply min-h-[36px] bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 active:translate-y-px rounded-lg px-4 py-2 text-sm font-medium
+           shadow-sm transition-[background-color,border-color,transform] duration-150 disabled:opacity-55 disabled:cursor-not-allowed
+           inline-flex items-center justify-center gap-2 whitespace-nowrap;
   }
 
   /* Sidebar */
@@ -79,8 +126,8 @@
     width: 248px;
   }
   .sidebar-link {
-    @apply flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium
-           text-slate-300 hover:bg-navy-800 hover:text-white transition-colors;
+    @apply flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap
+           text-slate-300 hover:bg-navy-800 hover:text-white transition-colors duration-150;
   }
   .sidebar-link.active {
     @apply bg-navy-700 text-white border-l-2 border-gold-400 shadow-sm;
@@ -96,21 +143,22 @@
   .badge-maintenance   { @apply bg-rose-50 text-rose-700 border border-rose-200; }
   .badge-out-of-order  { @apply bg-slate-100 text-slate-600 border border-slate-300; }
 
-  /* Room tile on floor map */
+  /* Room tile on floor map — explicit properties only (no transition: all) */
   .room-tile {
-    @apply rounded-xl border p-3 cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5
+    @apply rounded-xl border p-3 cursor-pointer hover:shadow-md hover:-translate-y-0.5 active:translate-y-0
+           transition-[transform,box-shadow,border-color,background-color] duration-150
            flex flex-col items-center justify-between gap-1;
   }
 
   /* KPI card */
   .kpi-card {
     @apply bg-white rounded-xl border border-slate-200 shadow-sm p-4
-           flex flex-col gap-1 transition-shadow hover:shadow-md;
+           flex flex-col gap-1 transition-shadow duration-150 hover:shadow-md;
   }
   .kpi-card .kpi-value {
     @apply text-2xl font-bold text-slate-900 tabular-nums tracking-tight;
   }
   .kpi-card .kpi-label {
-    @apply text-[11px] font-semibold text-slate-500 uppercase tracking-wider;
+    @apply text-xs font-medium text-slate-500;
   }
 }

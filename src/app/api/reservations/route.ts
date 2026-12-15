@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { ReservationSchema } from "@/lib/validators/schemas";
 import { computeReservationFolio } from "@/lib/utils/folio";
+import { getReservationsData } from "@/lib/data/hms";
+
+export const dynamic = "force-dynamic";
 
 function generateBookingRef(seq: number): string {
   return `RH${String(1132 + seq).padStart(4, "0")}`;
@@ -17,70 +20,12 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const status    = searchParams.get("status");
-  const dateParam = searchParams.get("date"); // arrivals_today | departures_today | in_house
-  const q         = searchParams.get("q")?.trim();
+  const status    = searchParams.get("status") ?? undefined;
+  const dateParam = searchParams.get("date") ?? undefined;
+  const q         = searchParams.get("q")?.trim() ?? undefined;
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-
-  const whereDate =
-    dateParam === "arrivals_today"
-      ? { checkInDate:  { gte: today, lt: tomorrow }, status: { in: ["CONFIRMED", "PENDING"] } }
-      : dateParam === "departures_today"
-      ? { checkOutDate: { gte: today, lt: tomorrow }, status: "CHECKED_IN" }
-      : dateParam === "in_house"
-      ? { status: "CHECKED_IN" }
-      : {};
-
-  const reservations = await prisma.reservation.findMany({
-    where: {
-      ...(status ? { status } : {}),
-      ...whereDate,
-      ...(q
-        ? {
-            OR: [
-              { bookingRef: { contains: q } },
-              { guest: { name: { contains: q } } },
-              { guest: { mobile: { contains: q } } },
-              { room: { number: { contains: q } } },
-            ],
-          }
-        : {}),
-    },
-    include: {
-      guest: {
-        select: {
-          id: true,
-          name: true,
-          mobile: true,
-          email: true,
-          idType: true,
-          idNumberMasked: true,
-          consentGiven: true,
-        },
-      },
-      room:    { include: { roomType: true } },
-      charges: true,
-      invoice: {
-        include: {
-          lineItems: { orderBy: { slNo: "asc" } },
-          payments: true,
-        },
-      },
-    },
-    orderBy: { checkInDate: "asc" },
-    take: 300,
-  });
-
-  return NextResponse.json(
-    reservations.map((r) => ({
-      ...r,
-      folio: computeReservationFolio(r),
-    }))
-  );
+  const data = await getReservationsData({ status, dateParam, q });
+  return NextResponse.json(data);
 }
 
 export async function POST(req: NextRequest) {

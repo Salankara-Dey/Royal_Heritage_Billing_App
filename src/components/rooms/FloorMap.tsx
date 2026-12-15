@@ -147,8 +147,8 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
           const floorRooms = rooms.filter((r) => r.floor === floor);
           return (
             <div key={floor} className="space-y-2">
-              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Floor {floor} · Rooms {floor}01–{floor}05
+              <p className="text-xs font-semibold text-slate-600">
+                Floor {floor} (Rooms {floor}01 to {floor}05)
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {floorRooms.map((room) => (
@@ -169,12 +169,12 @@ export default function FloorMap({ rooms, onRefresh }: Props) {
                       <div className="text-[11px] opacity-75 truncate">{room.roomType.name}</div>
 
                       <div className="flex items-center justify-between pt-1 mt-auto border-t border-black/5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wide">
+                        <span className="text-[11px] font-medium capitalize">
                           {room.activeReservation
                             ? room.activeReservation.guestName.split(" ")[0]
-                            : room.status.replace(/_/g, " ")}
+                            : room.status.toLowerCase().replace(/_/g, " ")}
                         </span>
-                        <span className="text-[10px] tabular-nums opacity-70">
+                        <span className="text-[11px] tabular-nums opacity-75">
                           ₹{room.roomType.baseRate.toLocaleString("en-IN")}
                         </span>
                       </div>

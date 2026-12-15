@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -305,6 +305,8 @@ model Invoice {
   @@index([financialYear])
   @@index([invoiceDate])
   @@index([paymentStatus])
+  @@index([isCancelled, invoiceDate])
+  @@index([isCancelled, paymentStatus])
 }
 
 model InvoiceLine {
@@ -360,6 +362,7 @@ model Payment {
   @@index([invoiceId])
   @@index([reservationId])
   @@index([paidAt])
+  @@index([paidAt, isRefund])
 }
 
 // ─────────────────────────────────────────────

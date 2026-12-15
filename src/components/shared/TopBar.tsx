@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Bell,
   Menu,
@@ -17,10 +17,7 @@ import {
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useUIStore } from "@/store";
-
-interface TopBarProps {
-  user: { name: string; role: string };
-}
+import { apiFetchJson } from "@/lib/net/api-fetch";
 
 interface AlertsData {
   arrivalsToday: number;
@@ -28,32 +25,58 @@ interface AlertsData {
   pendingInvoices: number;
 }
 
-export default function TopBar({ user }: TopBarProps) {
+interface TopBarProps {
+  user: { name: string; role: string };
+  initialAlerts?: AlertsData;
+}
+
+export default function TopBar({ user, initialAlerts }: TopBarProps) {
   const router = useRouter();
   const { setSidebarOpen } = useUIStore();
   const [query, setQuery] = useState("");
   const [showAlerts, setShowAlerts] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [alerts, setAlerts] = useState<AlertsData>({
-    arrivalsToday: 0,
-    departuresToday: 0,
-    pendingInvoices: 0,
-  });
+  const [alerts, setAlerts] = useState<AlertsData>(
+    initialAlerts ?? {
+      arrivalsToday: 0,
+      departuresToday: 0,
+      pendingInvoices: 0,
+    }
+  );
 
   useEffect(() => {
-    fetch("/api/alerts")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) {
-          setAlerts({
-            arrivalsToday: d.arrivalsToday ?? 0,
-            departuresToday: d.departuresToday ?? 0,
-            pendingInvoices: d.pendingInvoices ?? 0,
-          });
-        }
-      })
-      .catch(() => {});
+    if (initialAlerts) setAlerts(initialAlerts);
+  }, [initialAlerts]);
+
+  const refreshAlerts = useCallback(async () => {
+    try {
+      const { res, data } = await apiFetchJson<AlertsData>(
+        "/api/alerts",
+        { cache: "no-store" },
+        { retries: 1, timeoutMs: 8000 }
+      );
+      if (res.ok && data) {
+        setAlerts({
+          arrivalsToday: data.arrivalsToday ?? 0,
+          departuresToday: data.departuresToday ?? 0,
+          pendingInvoices: data.pendingInvoices ?? 0,
+        });
+      }
+    } catch {
+      // Non-critical background header badge refresh
+    }
   }, []);
+
+  useEffect(() => {
+    if (!initialAlerts) {
+      refreshAlerts();
+    }
+    const onRefresh = () => {
+      refreshAlerts();
+    };
+    window.addEventListener("rh:refresh-alerts", onRefresh);
+    return () => window.removeEventListener("rh:refresh-alerts", onRefresh);
+  }, [initialAlerts, refreshAlerts]);
 
   const totalAlerts = alerts.arrivalsToday + alerts.departuresToday + alerts.pendingInvoices;
 

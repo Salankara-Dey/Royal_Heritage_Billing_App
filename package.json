@@ -4,16 +4,18 @@
   "description": "The Royal Heritage – Hotel Management System",
   "private": true,
   "scripts": {
+    "predev": "node scripts/ensure-env.mjs",
     "dev": "next dev --turbopack",
-    "build": "node scripts/prepare-db.mjs && prisma generate && next build",
+    "build": "node scripts/ensure-env.mjs && node scripts/prepare-db.mjs && prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "postinstall": "prisma generate",
-    "db:prepare": "node scripts/prepare-db.mjs",
+    "env:setup": "node scripts/ensure-env.mjs",
+    "db:prepare": "node scripts/ensure-env.mjs && node scripts/prepare-db.mjs",
     "db:generate": "prisma generate",
-    "db:push": "node scripts/prepare-db.mjs && prisma db push",
+    "db:push": "node scripts/ensure-env.mjs && node scripts/prepare-db.mjs && prisma db push",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx scripts/seed.ts",
+    "db:seed": "node scripts/ensure-env.mjs && tsx scripts/seed.ts",
     "db:studio": "prisma studio"
   },
   "dependencies": {

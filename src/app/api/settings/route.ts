@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/db/prisma";
-import { getSession } from "@/lib/auth/session";
+import { prisma, checkDbConnection, withDbRetry } from "@/lib/db/prisma";
+import { getSession, invalidateUserSessions } from "@/lib/auth/session";
 import { generateTotpSecret, generateTotpQrDataUrl, verifyTotpCode } from "@/lib/auth/totp";
-import { encryptText, decryptText } from "@/lib/security/crypto";
+import { encryptText, decryptText, getKeyConfigurationStatus } from "@/lib/security/crypto";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -33,32 +33,50 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [settingsList, roomTypes, taxRates, currentUser, staff, auditLogs] = await Promise.all([
-    prisma.setting.findMany(),
-    prisma.roomType.findMany({ orderBy: { baseRate: "asc" } }),
-    prisma.taxRate.findMany({ orderBy: { effectiveFrom: "desc" } }),
-    prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { id: true, name: true, email: true, role: true, mfaEnabled: true, mustChangePassword: true },
-    }),
-    ["ADMIN", "MANAGER"].includes(session.user.role)
-      ? prisma.user.findMany({
-          where: { deletedAt: null },
+  const [settingsList, roomTypes, taxRates, currentUser, staff, auditLogs, dbStatus] =
+    await withDbRetry(() =>
+      Promise.all([
+        prisma.setting.findMany(),
+        prisma.roomType.findMany({ orderBy: { baseRate: "asc" } }),
+        prisma.taxRate.findMany({ orderBy: { effectiveFrom: "desc" } }),
+        prisma.user.findUnique({
+          where: { id: session.user.id },
           select: {
-            id: true, username: true, name: true, email: true, role: true,
-            isActive: true, mfaEnabled: true, lastLoginAt: true, createdAt: true,
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            mfaEnabled: true,
+            mustChangePassword: true,
           },
-          orderBy: { createdAt: "asc" },
-        })
-      : Promise.resolve([]),
-    ["ADMIN", "MANAGER"].includes(session.user.role)
-      ? prisma.auditLog.findMany({
-          include: { user: { select: { name: true, email: true } } },
-          orderBy: { createdAt: "desc" },
-          take: 30,
-        })
-      : Promise.resolve([]),
-  ]);
+        }),
+        ["ADMIN", "MANAGER"].includes(session.user.role)
+          ? prisma.user.findMany({
+              where: { deletedAt: null },
+              select: {
+                id: true,
+                username: true,
+                name: true,
+                email: true,
+                role: true,
+                isActive: true,
+                mfaEnabled: true,
+                lastLoginAt: true,
+                createdAt: true,
+              },
+              orderBy: { createdAt: "asc" },
+            })
+          : Promise.resolve([]),
+        ["ADMIN", "MANAGER"].includes(session.user.role)
+          ? prisma.auditLog.findMany({
+              include: { user: { select: { name: true, email: true } } },
+              orderBy: { createdAt: "desc" },
+              take: 30,
+            })
+          : Promise.resolve([]),
+        checkDbConnection(),
+      ])
+    );
 
   const settings = Object.fromEntries(settingsList.map((s) => [s.key, s.value]));
 
@@ -81,6 +99,10 @@ export async function GET(req: NextRequest) {
     currentUser,
     staff,
     auditLogs,
+    systemStatus: {
+      database: dbStatus,
+      security: getKeyConfigurationStatus(),
+    },
   });
 }
 
@@ -114,6 +136,7 @@ export async function PATCH(req: NextRequest) {
       where: { id: user.id },
       data: { passwordHash: newHash, mustChangePassword: false },
     });
+    invalidateUserSessions(user.id);
 
     await prisma.auditLog.create({
       data: { userId: user.id, action: "PASSWORD_CHANGED", entity: "User", entityId: user.id },
@@ -287,6 +310,7 @@ export async function PATCH(req: NextRequest) {
       },
       select: { id: true, name: true, email: true, role: true, isActive: true },
     });
+    invalidateUserSessions(userId);
     return NextResponse.json(updated);
   }
 

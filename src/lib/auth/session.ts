@@ -1,7 +1,8 @@
 import crypto from "crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
-import { prisma } from "@/lib/db/prisma";
+import { prisma, withDbRetry } from "@/lib/db/prisma";
 import { getJwtSecretBytes } from "@/lib/auth/secret";
 import { sha256Hex } from "@/lib/security/crypto";
 
@@ -22,7 +23,38 @@ export type Session = {
   expiresAt: Date;
 };
 
-export async function createSession(user: SessionUser, ipAddress?: string, userAgent?: string) {
+// Short-lived in-memory cache (20s) to avoid hitting remote DB on every layout/API round-trip
+type CachedSessionEntry = {
+  session: Session | null;
+  cachedUntil: number;
+};
+
+const SESSION_CACHE_TTL_MS = 20_000;
+const globalForSessionCache = globalThis as unknown as {
+  rhSessionCache?: Map<string, CachedSessionEntry>;
+};
+const sessionCache =
+  globalForSessionCache.rhSessionCache ?? new Map<string, CachedSessionEntry>();
+globalForSessionCache.rhSessionCache = sessionCache;
+
+export function invalidateSessionCache(jti?: string) {
+  if (!jti) return;
+  sessionCache.delete(jti);
+}
+
+export function invalidateUserSessions(userId: string) {
+  for (const [key, entry] of sessionCache.entries()) {
+    if (entry.session?.user.id === userId) {
+      sessionCache.delete(key);
+    }
+  }
+}
+
+export async function createSession(
+  user: SessionUser,
+  ipAddress?: string,
+  userAgent?: string
+) {
   const jti = crypto.randomUUID();
   const rawRefreshToken = crypto.randomBytes(32).toString("hex");
   const refreshTokenHash = sha256Hex(rawRefreshToken);
@@ -41,21 +73,34 @@ export async function createSession(user: SessionUser, ipAddress?: string, userA
     .setExpirationTime("8h")
     .sign(getJwtSecretBytes());
 
-  await prisma.session.create({
-    data: {
-      userId: user.id,
-      token: jti,
-      refreshToken: refreshTokenHash,
-      ipAddress: ipAddress ?? null,
-      userAgent: userAgent ?? null,
+  const created = await withDbRetry(() =>
+    prisma.session.create({
+      data: {
+        userId: user.id,
+        token: jti,
+        refreshToken: refreshTokenHash,
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        expiresAt,
+      },
+    })
+  );
+
+  sessionCache.set(jti, {
+    session: {
+      user,
+      sessionId: created.id,
       expiresAt,
     },
+    cachedUntil: Date.now() + SESSION_CACHE_TTL_MS,
   });
 
   return { token, expiresAt, jti };
 }
 
-export async function verifySessionToken(token: string): Promise<{ user: SessionUser; jti?: string } | null> {
+export async function verifySessionToken(
+  token: string
+): Promise<{ user: SessionUser; jti?: string } | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecretBytes());
     return {
@@ -73,7 +118,7 @@ export async function verifySessionToken(token: string): Promise<{ user: Session
   }
 }
 
-export async function getSession(): Promise<Session | null> {
+async function resolveSessionUncached(): Promise<Session | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get("rh_session")?.value;
   if (!token) return null;
@@ -82,22 +127,33 @@ export async function getSession(): Promise<Session | null> {
   if (!verified) return null;
 
   if (verified.jti) {
-    const dbSession = await prisma.session.findUnique({
-      where: { token: verified.jti },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            name: true,
-            email: true,
-            role: true,
-            isActive: true,
-            mustChangePassword: true,
+    const nowMs = Date.now();
+    const cached = sessionCache.get(verified.jti);
+    if (cached && cached.cachedUntil > nowMs) {
+      if (cached.session && cached.session.expiresAt.getTime() > nowMs) {
+        return cached.session;
+      }
+      if (!cached.session) return null;
+    }
+
+    const dbSession = await withDbRetry(() =>
+      prisma.session.findUnique({
+        where: { token: verified.jti },
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true,
+              name: true,
+              email: true,
+              role: true,
+              isActive: true,
+              mustChangePassword: true,
+            },
           },
         },
-      },
-    });
+      })
+    );
 
     if (
       !dbSession ||
@@ -105,10 +161,14 @@ export async function getSession(): Promise<Session | null> {
       dbSession.expiresAt < new Date() ||
       !dbSession.user.isActive
     ) {
+      sessionCache.set(verified.jti, {
+        session: null,
+        cachedUntil: nowMs + SESSION_CACHE_TTL_MS,
+      });
       return null;
     }
 
-    return {
+    const resolved: Session = {
       user: {
         id: dbSession.user.id,
         username: dbSession.user.username,
@@ -120,6 +180,17 @@ export async function getSession(): Promise<Session | null> {
       sessionId: dbSession.id,
       expiresAt: dbSession.expiresAt,
     };
+
+    // Prune cache occasionally to prevent unbounded growth in long-running processes
+    if (sessionCache.size > 500) {
+      sessionCache.clear();
+    }
+    sessionCache.set(verified.jti, {
+      session: resolved,
+      cachedUntil: nowMs + SESSION_CACHE_TTL_MS,
+    });
+
+    return resolved;
   }
 
   return {
@@ -128,6 +199,9 @@ export async function getSession(): Promise<Session | null> {
   };
 }
 
+// Per-request React deduplication + 20s cross-request memory cache
+export const getSession = cache(resolveSessionUncached);
+
 export async function revokeCurrentSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get("rh_session")?.value;
@@ -135,9 +209,12 @@ export async function revokeCurrentSession() {
 
   const verified = await verifySessionToken(token);
   if (verified?.jti) {
-    await prisma.session.updateMany({
-      where: { token: verified.jti, isRevoked: false },
-      data: { isRevoked: true },
-    });
+    invalidateSessionCache(verified.jti);
+    await withDbRetry(() =>
+      prisma.session.updateMany({
+        where: { token: verified.jti, isRevoked: false },
+        data: { isRevoked: true },
+      })
+    ).catch(() => {});
   }
 }

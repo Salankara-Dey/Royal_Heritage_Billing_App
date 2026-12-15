@@ -20,9 +20,13 @@ export async function POST(req: NextRequest) {
     ? NextResponse.json({ ok: true, message: "Logged out" })
     : NextResponse.redirect(new URL("/login", req.url), { status: 303 });
 
+  const isHttps =
+    req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https" ||
+    req.nextUrl.protocol === "https:";
+
   response.cookies.set("rh_session", "", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     sameSite: "lax",
     maxAge: 0,
     path: "/",

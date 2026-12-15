@@ -49,7 +49,7 @@ export function DataTable<T>({
                 <th
                   key={col.key}
                   className={cn(
-                    "px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap",
+                    "px-4 py-3 text-xs font-semibold text-slate-600 whitespace-nowrap",
                     col.align === "right"
                       ? "text-right"
                       : col.align === "center"

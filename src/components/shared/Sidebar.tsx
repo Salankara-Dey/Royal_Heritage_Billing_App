@@ -91,6 +91,7 @@ export default function Sidebar({ user }: SidebarProps) {
               <li key={href}>
                 <Link
                   href={href}
+                  prefetch={true}
                   onClick={() => setSidebarOpen(false)}
                   className={cn("sidebar-link", active && "active")}
                 >
