@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { FileText, Download, Plus, IndianRupee, Printer, X, Pencil, Trash2 } from "lucide-react";
+import { FileText, Download, Plus, IndianRupee, Printer, X, Pencil, Trash2, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import InvoicePDF from "@/components/billing/InvoicePDF";
 import { InvoiceEditorModal } from "@/components/billing/InvoiceEditorModal";
 import { DataTable, DataColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiFetchJson } from "@/lib/net/api-fetch";
+import { downloadInvoicePdf, printInvoiceElementById } from "@/lib/pdf/invoice-pdf";
 
 const TABS = [
   { id: "ALL",          label: "All Invoices" },
@@ -22,11 +23,13 @@ export default function BillingClient({
   initialUnbilled,
   initialCreditNotes,
   initialInvoiceId,
+  initialAutoPrint = false,
 }: {
   initialInvoices: any[];
   initialUnbilled: any[];
   initialCreditNotes: any[];
   initialInvoiceId?: string;
+  initialAutoPrint?: boolean;
 }) {
   const [tab, setTab] = useState("ALL");
   const [invoices, setInvoices] = useState<any[]>(initialInvoices);
@@ -37,6 +40,10 @@ export default function BillingClient({
   const [selectedInvoice, setSelectedInvoice] = useState<any>(() =>
     initialInvoiceId ? initialInvoices.find((i: any) => i.id === initialInvoiceId) ?? null : null
   );
+  const [pendingAutoPrintId, setPendingAutoPrintId] = useState<string | null>(
+    initialAutoPrint && initialInvoiceId ? initialInvoiceId : null
+  );
+  const [autoDownloadOnCreate, setAutoDownloadOnCreate] = useState(true);
   const [editingInvoice, setEditingInvoice] = useState<any | "NEW" | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedResId, setSelectedResId] = useState("");
@@ -46,10 +53,37 @@ export default function BillingClient({
   const [txnId, setTxnId] = useState("");
 
   useEffect(() => {
+    try {
+      const savedPref = localStorage.getItem("rh_auto_invoice_output");
+      if (savedPref !== null) setAutoDownloadOnCreate(savedPref === "true");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
     setInvoices(initialInvoices);
     setUnbilled(initialUnbilled);
     setCreditNotes(initialCreditNotes);
-  }, [initialInvoices, initialUnbilled, initialCreditNotes]);
+    if (initialInvoiceId && !selectedInvoice) {
+      const found = initialInvoices.find((i: any) => i.id === initialInvoiceId);
+      if (found) setSelectedInvoice(found);
+    }
+  }, [initialInvoices, initialUnbilled, initialCreditNotes, initialInvoiceId, selectedInvoice]);
+
+  // Trigger print automatically right after the newly created invoice mounts inside #printable-invoice
+  useEffect(() => {
+    if (!pendingAutoPrintId || selectedInvoice?.id !== pendingAutoPrintId) return;
+    const invNo = selectedInvoice.invoiceNumber;
+    const timer = setTimeout(() => {
+      const opened = printInvoiceElementById("printable-invoice", invNo);
+      if (!opened) {
+        toast.info("PDF downloaded. Allow popups to auto-open Print, or click Print above.");
+      }
+      setPendingAutoPrintId(null);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [pendingAutoPrintId, selectedInvoice]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,6 +125,21 @@ export default function BillingClient({
   const filteredInvoices =
     tab === "ALL" ? invoices : invoices.filter((i) => i.paymentStatus === tab);
 
+  const triggerCreatedInvoiceActions = useCallback(
+    async (inv: any) => {
+      setSelectedInvoice(inv);
+      if (!autoDownloadOnCreate) return;
+      try {
+        const fileName = await downloadInvoicePdf(inv);
+        toast.success(`Downloaded ${fileName} & opening print dialog…`);
+      } catch {
+        toast.error("Auto PDF download failed — use Download PDF button in preview.");
+      }
+      setPendingAutoPrintId(inv.id);
+    },
+    [autoDownloadOnCreate]
+  );
+
   const handleGenerateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedResId) return;
@@ -106,7 +155,7 @@ export default function BillingClient({
       }
       toast.success(`Issued invoice ${j.invoiceNumber}`);
       setShowCreateModal(false);
-      setSelectedInvoice(j);
+      await triggerCreatedInvoiceActions(j);
       load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Network error issuing invoice");
@@ -177,22 +226,19 @@ export default function BillingClient({
   };
 
   const handlePrintInvoice = () => {
-    const el = document.getElementById("printable-invoice");
-    if (!el) return;
-    const win = window.open("", "_blank", "width=900,height=900");
-    if (!win) return;
-    win.document.write(`
-      <html>
-        <head>
-          <title>Tax Invoice - ${selectedInvoice?.invoiceNumber}</title>
-          <style>body { margin: 0; padding: 12px; background: #fff; } @media print { body { padding: 0; } }</style>
-        </head>
-        <body>${el.outerHTML}</body>
-      </html>
-    `);
-    win.document.close();
-    win.focus();
-    setTimeout(() => { win.print(); }, 400);
+    const opened = printInvoiceElementById("printable-invoice", selectedInvoice?.invoiceNumber);
+    if (!opened) {
+      toast.error("Please allow popups for this site to open the print window.");
+    }
+  };
+
+  const handleDownloadPdf = async (inv: any) => {
+    try {
+      const fileName = await downloadInvoicePdf(inv);
+      toast.success(`Downloaded ${fileName}`);
+    } catch {
+      toast.error("Could not generate PDF");
+    }
   };
 
   const invoiceColumns: DataColumn<any>[] = [
@@ -284,6 +330,17 @@ export default function BillingClient({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                handleDownloadPdf(inv);
+              }}
+              className="text-navy-700 hover:underline inline-flex items-center gap-1 font-semibold"
+              title="Download PDF"
+            >
+              <FileDown size={12} /> PDF
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 setEditingInvoice(inv);
               }}
               className="text-slate-700 hover:text-navy-700 hover:underline inline-flex items-center gap-1 font-semibold"
@@ -357,7 +414,24 @@ export default function BillingClient({
             Auto-generated and editable GST tax invoices matching The Royal Heritage template
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoDownloadOnCreate}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setAutoDownloadOnCreate(next);
+                try {
+                  localStorage.setItem("rh_auto_invoice_output", String(next));
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              className="accent-navy-700"
+            />
+            Auto PDF &amp; Print on create
+          </label>
           <button type="button" onClick={handleExportExcel} className="btn-secondary text-xs">
             <Download size={14} /> Export Excel
           </button>
@@ -566,8 +640,15 @@ export default function BillingClient({
                 >
                   <Pencil size={13} /> Edit Numbers / Items
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdf(selectedInvoice)}
+                  className="btn-secondary text-xs"
+                >
+                  <FileDown size={14} /> Download PDF
+                </button>
                 <button type="button" onClick={handlePrintInvoice} className="btn-primary text-xs">
-                  <Printer size={14} /> Print / Save PDF
+                  <Printer size={14} /> Print
                 </button>
                 <button type="button" onClick={() => setSelectedInvoice(null)} className="p-1.5 hover:bg-slate-100 rounded-lg">
                   <X size={18} />
@@ -586,9 +667,13 @@ export default function BillingClient({
         <InvoiceEditorModal
           invoice={editingInvoice === "NEW" ? null : editingInvoice}
           onClose={() => setEditingInvoice(null)}
-          onSaved={(saved) => {
+          onSaved={async (saved, isNew) => {
             setEditingInvoice(null);
-            setSelectedInvoice(saved);
+            if (isNew) {
+              await triggerCreatedInvoiceActions(saved);
+            } else {
+              setSelectedInvoice(saved);
+            }
             load();
           }}
         />

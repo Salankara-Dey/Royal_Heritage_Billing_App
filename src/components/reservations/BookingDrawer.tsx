@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { downloadInvoicePdf } from "@/lib/pdf/invoice-pdf";
 
 interface BookingDrawerProps {
   reservationId: string | null;
@@ -204,8 +205,11 @@ export function BookingDrawer({
         toast.error(j.message ?? "Failed to issue invoice");
         return;
       }
-      toast.success(`Tax Invoice ${j.invoiceNumber} issued`);
-      await reloadDrawer();
+      toast.success(`Tax Invoice ${j.invoiceNumber} issued — downloading PDF…`);
+      await downloadInvoicePdf(j).catch(() => {});
+      onUpdated();
+      onClose();
+      router.push(`/billing?invoice=${j.id}&autoprint=1`);
     } finally {
       setBusy(false);
     }

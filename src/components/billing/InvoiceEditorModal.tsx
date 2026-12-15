@@ -16,7 +16,7 @@ interface LineDraft {
 interface Props {
   invoice: any | null; // null = create new custom invoice
   onClose: () => void;
-  onSaved: (savedInvoice: any) => void;
+  onSaved: (savedInvoice: any, isNew: boolean) => void;
 }
 
 function parseJson<T>(raw?: string | null): Partial<T> {
@@ -244,7 +244,7 @@ export function InvoiceEditorModal({ invoice, onClose, onSaved }: Props) {
           ? `Invoice ${saved.invoiceNumber} updated`
           : `Custom invoice ${saved.invoiceNumber} created`
       );
-      onSaved(saved);
+      onSaved(saved, !isEdit);
     } finally {
       setSaving(false);
     }
